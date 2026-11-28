@@ -13,6 +13,10 @@ actionlint = "1"
 markdownlint-cli2 = "0.24.2"
 yamllint = "1"
 gitleaks = "8"
+# internal/valkey/scripts holds the backup and restore scripts, so the shell gets a linter
+# and a formatter, both pinned.
+shellcheck = "0.11"
+shfmt = "3"
 # addlicense has no short name in the mise registry. It is the one entry here
 # that needs the explicit aqua backend prefix to resolve.
 "aqua:google/addlicense" = "1.2.0"
