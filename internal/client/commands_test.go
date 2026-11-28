@@ -4,6 +4,7 @@
 package client
 
 import (
+	"context"
 	"slices"
 	"testing"
 )
@@ -204,10 +205,11 @@ func TestCommands(t *testing.T) {
 }
 
 func TestMigrateKeysWithNoKeys(t *testing.T) {
-	// The KEYS form with no key is a protocol error, so the caller must not be handed one.
-	got := cmdMigrateKeys("10.1.0.2", 6379, 5000, "", "", nil)
-	if slices.Contains(got, "KEYS") && len(got) == 7 {
-		t.Skip("guarded by the caller, which never migrates an empty key set")
+	// The KEYS form with no key is a protocol error, so MigrateKeys refuses before it sends
+	// anything. A client without a connection proves nothing was sent: a send would panic.
+	err := (&Client{}).MigrateKeys(context.Background(), "h", 1, nil)
+	if err == nil {
+		t.Error("MigrateKeys() accepted an empty key set")
 	}
 }
 
