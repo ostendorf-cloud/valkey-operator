@@ -330,6 +330,9 @@ func (r *ValkeyStandaloneReconciler) dial(
 		Host:     valkey.PodFQDN(pod, valkey.HeadlessServiceName(instance.Name), instance.Namespace),
 		Port:     memberPort(instance.Spec.TLS),
 		Password: creds.Password,
+		// Every connection to a member uses the instance's TLS settings. The port above is the
+		// TLS one when TLS is on, and a plain client on it never finishes the handshake.
+		TLS: creds.TLS,
 	})
 }
 
