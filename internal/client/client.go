@@ -69,7 +69,7 @@ func New(opts Options) (*Client, error) {
 		InitAddress: []string{address},
 		Username:    opts.Username,
 		Password:    opts.Password,
-		TLSConfig:   opts.TLS,
+		TLSConfig:   verifyingTLS(opts.Host, opts.TLS),
 		ClientName:  "valkey-operator",
 		// The connect needs a deadline of its own: the command timeout below only applies once
 		// a connection exists. A reconciler runs one pass at a time, so a dial that never
@@ -87,6 +87,29 @@ func New(opts Options) (*Client, error) {
 	}
 
 	return &Client{conn: conn, address: address, timeout: timeout}, nil
+}
+
+// verifyingTLS returns the config the connection dials with: a copy of conf that names the server
+// it expects and refuses anything older than TLS 1.2. The caller's config stays untouched, and nil
+// stays nil because a plain member needs none.
+//
+// The server name is set here rather than left to the TLS library, which derives it from the dial
+// address only while the field is empty. Stating it keeps the certificate check pinned to the host
+// the reconciler addressed, and a test can read it. Verification itself is never switched off: no
+// code in this package sets InsecureSkipVerify, and a test pins that a config built here rejects a
+// server certificate the given CA did not sign.
+func verifyingTLS(host string, conf *tls.Config) *tls.Config {
+	if conf == nil {
+		return nil
+	}
+	out := conf.Clone()
+	if out.ServerName == "" {
+		out.ServerName = host
+	}
+	if out.MinVersion < tls.VersionTLS12 {
+		out.MinVersion = tls.VersionTLS12
+	}
+	return out
 }
 
 // Address is the member this client talks to, for log and status messages.
