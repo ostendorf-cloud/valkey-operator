@@ -49,7 +49,7 @@ type Client struct {
 	timeout time.Duration
 
 	// username and password are kept to authenticate the destination of a MIGRATE. They never
-	// appear in an error or a log line.
+	// appear in an error or a log line. String and GoString keep them out of formatted output.
 	username string
 	password string
 }
@@ -127,6 +127,14 @@ func verifyingTLS(host string, conf *tls.Config) *tls.Config {
 
 // Address is the member this client talks to, for log and status messages.
 func (c *Client) Address() string { return c.address }
+
+// String names the member and nothing else. Without it, formatting a Client with %v or %+v prints
+// every field, including the password. The receiver is a value so that a Client that was copied
+// is covered as well as a pointer to one.
+func (c Client) String() string { return "client(" + c.address + ")" }
+
+// GoString is what %#v prints. It is the same text as String, for the same reason.
+func (c Client) GoString() string { return c.String() }
 
 // Close releases the connection.
 func (c *Client) Close() {

@@ -4,6 +4,8 @@
 package client
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +60,43 @@ func TestStripVerbatimFormat(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := stripVerbatimFormat(tt.reply); got != tt.want {
 				t.Errorf("stripVerbatimFormat(%q) = %q, want %q", tt.reply, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClient_FormatKeepsThePasswordOut(t *testing.T) {
+	t.Parallel()
+
+	// The client keeps the password to authenticate the destination of a MIGRATE. A log call or
+	// an error that formats the client must not carry it along.
+	const password = "s3cret-pass-word"
+	c := Client{address: "valkey-0.valkey:6379", username: "operator", password: password}
+
+	tests := []struct {
+		name   string
+		format string
+		value  any
+	}{
+		{name: "pointer with v", format: "%v", value: &c},
+		{name: "pointer with plus v", format: "%+v", value: &c},
+		{name: "pointer with sharp v", format: "%#v", value: &c},
+		{name: "pointer with s", format: "%s", value: &c},
+		{name: "value with v", format: "%v", value: c},
+		{name: "value with plus v", format: "%+v", value: c},
+		{name: "value with sharp v", format: "%#v", value: c},
+		{name: "value with s", format: "%s", value: c},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := fmt.Sprintf(tt.format, tt.value)
+			if strings.Contains(got, password) {
+				t.Errorf("Sprintf(%q) = %q, want it without the password", tt.format, got)
+			}
+			if !strings.Contains(got, c.address) {
+				t.Errorf("Sprintf(%q) = %q, want the address %q", tt.format, got, c.address)
 			}
 		})
 	}
