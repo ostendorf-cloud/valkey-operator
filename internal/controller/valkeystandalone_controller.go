@@ -218,10 +218,6 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 	status.Members = observed.Members
 	status.ReadyReplicas = observed.InSyncReplicas
 
-	if err := labelPodRoles(ctx, r.Client, instance.Namespace, observed); err != nil {
-		return false, err
-	}
-
 	in := newInstance(instance, valkey.TopologyStandalone, instance.Spec.ValkeyCommonSpec, replicas)
 
 	if observed.Split() {
@@ -253,6 +249,13 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 		// Re-observed next pass rather than assumed here, so the status never claims a role a
 		// member has not confirmed.
 		return false, nil
+	}
+
+	// Only once the members agree on a single primary, or on none. While two of them claim the
+	// role the pods keep the labels they had: the client Service selects on this label, and
+	// writing it for every claimant would send traffic to both.
+	if err := labelPodRoles(ctx, r.Client, instance.Namespace, observed); err != nil {
+		return false, err
 	}
 
 	if observed.Primary == "" {

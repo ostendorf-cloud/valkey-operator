@@ -589,6 +589,10 @@ var _ = Describe("ValkeyStandalone controller", func() {
 			Expect(cluster.Promoted).To(BeEmpty())
 			Expect(cluster.Followed).To(BeEmpty())
 
+			By("leaving the pods without a role, so the Service sends traffic to neither")
+			Expect(podLabel(0, valkey.LabelRole)).To(BeEmpty())
+			Expect(podLabel(1, valkey.LabelRole)).To(BeEmpty())
+
 			var observed valkeyv1alpha1.ValkeyStandalone
 			Expect(get(&observed, name)).To(Succeed())
 			Expect(observed.Status.Primary).To(BeEmpty())
@@ -633,6 +637,9 @@ var _ = Describe("ValkeyStandalone controller", func() {
 			Expect(get(&observed, name)).To(Succeed())
 			Expect(observed.Status.Primary).To(Equal("cache-1"))
 
+			rolesBefore := []string{podLabel(0, valkey.LabelRole), podLabel(1, valkey.LabelRole)}
+			Expect(rolesBefore[1]).To(Equal(string(valkey.RolePrimary)))
+
 			By("and getting cache-0 back as its own primary")
 			back := newFakeCluster()
 			back.set("cache-0", withData(primary(100, "9.1.0"), 12))
@@ -644,6 +651,10 @@ var _ = Describe("ValkeyStandalone controller", func() {
 
 			Expect(back.Followed).To(BeEmpty(), "no member is re-attached")
 			Expect(back.Promoted).To(BeEmpty())
+
+			By("keeping the roles the pods had, because both members claim the primary role")
+			Expect(podLabel(0, valkey.LabelRole)).To(Equal(rolesBefore[0]))
+			Expect(podLabel(1, valkey.LabelRole)).To(Equal(rolesBefore[1]))
 
 			Expect(get(&observed, name)).To(Succeed())
 			ready := meta.FindStatusCondition(observed.Status.Conditions, "Ready")
