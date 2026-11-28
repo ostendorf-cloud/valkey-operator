@@ -87,8 +87,11 @@ func (o observation) Unattached() []string {
 // Unformed reports whether the members have never been joined into one instance: every one of them
 // is an unattached primary, so there is nothing to preserve and one of them can simply be made the
 // primary.
+//
+// Every member has to have answered. One that did not, for example because it is still loading its
+// dataset, may hold data, so the others being empty proves nothing.
 func (o observation) Unformed() bool {
-	return len(o.Members) > 1 && len(o.Unattached()) == len(o.Members)
+	return len(o.Unreachable) == 0 && len(o.Members) > 1 && len(o.Unattached()) == len(o.Members)
 }
 
 // AdoptionTarget is the member an unattached primary should be pointed at, empty when the instance

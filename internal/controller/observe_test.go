@@ -240,6 +240,48 @@ func TestObservationUnformedNeedsMoreThanOneMember(t *testing.T) {
 	}
 }
 
+func TestObservationUnformedNeedsEveryMemberToAnswer(t *testing.T) {
+	// A member that is still loading its dataset answers its connection but fails the command,
+	// and one that failed its INFO may hold data. It says nothing about being empty, so the rest
+	// being empty primaries is no proof that the set was never formed: bootstrapping from the
+	// ones that did answer would later meet the data of the one that did not.
+	tests := []struct {
+		name   string
+		absent *fakeMember
+	}{
+		{
+			name:   "one member is loading",
+			absent: &fakeMember{InfoError: errors.New("LOADING Valkey is loading the dataset in memory")},
+		},
+		{
+			name:   "one member refuses the connection",
+			absent: &fakeMember{DialError: errors.New("connection refused")},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cluster := newFakeCluster()
+			cluster.set("cache-0", primary(0, "9.1.0"))
+			cluster.set("cache-1", primary(0, "9.1.0"))
+			cluster.set("cache-2", tt.absent)
+
+			got := observeMembers(context.Background(), cluster.dialer(), observeOpts())
+
+			if !slices.Equal(got.Unreachable, []string{"cache-2"}) {
+				t.Fatalf("Unreachable = %v, want [cache-2]", got.Unreachable)
+			}
+			if got.Unformed() {
+				t.Error("Unformed() = true, want false while a member has not answered")
+			}
+			// What did answer is still empty, so pointing it at a primary loses nothing.
+			if want := []string{"cache-0", "cache-1"}; !slices.Equal(got.Unattached(), want) {
+				t.Errorf("Unattached() = %v, want %v", got.Unattached(), want)
+			}
+		})
+	}
+}
+
 func TestElectBootstrapPrimaryTakesTheLowestOrdinal(t *testing.T) {
 	cluster := newFakeCluster()
 	for _, pod := range []string{"cache-0", "cache-1", "cache-2"} {
