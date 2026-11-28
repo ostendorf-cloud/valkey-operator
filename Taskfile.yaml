@@ -78,11 +78,19 @@ tasks:
       - controller-gen crd paths=./... output:crd:artifacts:config=config/crd/bases
 
   validate:generated:
-    desc: Fail when a generated file differs from what the markers produce
+    desc: Fail when a generated file is stale, hand edited or not committed
     cmds:
       - task: generate
       - task: manifests
-      - git diff --exit-code
+      # git status sees modified and untracked files. git diff sees only tracked ones.
+      # The paths are the ones generate and manifests write.
+      - |
+        changes="$(git status --porcelain -- api config)"
+        if [ -n "$changes" ]; then
+          echo "Generated files do not match the committed tree:" >&2
+          echo "$changes" >&2
+          exit 1
+        fi
 
   test:go:
     desc: Go test with the race detector
