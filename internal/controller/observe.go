@@ -119,22 +119,6 @@ func (o observation) AdoptionTarget() string {
 	return target
 }
 
-// claimedPrimary is the member the status names, if it is one of those claiming the primary role.
-//
-// Empty when the status names nobody, or names a member that is not claiming the role: in both
-// cases the status is no argument for one side of a disagreement.
-func claimedPrimary(published string, o observation) string {
-	if published == "" {
-		return ""
-	}
-	for _, name := range o.Primaries {
-		if name == published {
-			return published
-		}
-	}
-	return ""
-}
-
 // observeMembers asks every member what it is.
 //
 // The members are the source of truth. The operator never infers a role from a pod name or from

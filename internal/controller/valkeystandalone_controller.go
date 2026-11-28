@@ -235,22 +235,15 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 
 		if primary == "" {
 			// Two members hold data and both claim the role, which is what a restarted primary
-			// looks like next to the replica this reconciler promoted while it was away. Nothing
-			// else is going to resolve it: this topology has no sentinel, so the operator either
-			// decides or the instance stays split forever.
+			// looks like next to the replica this reconciler promoted while it was away. The
+			// members disagree and the operator cannot tell which one holds the writes that
+			// matter. The status is display only, so it is no argument for either side, and
+			// re-attaching a member discards what is on it. Report the split, change nothing and
+			// let the error requeue the pass: a person resolves it, and the pass after that sees
+			// one primary again.
 			//
-			// The member the status already names keeps the role. That is the one the client
-			// Service has been sending writes to since the promotion, so re-attaching the other
-			// discards the least, and a primary that went away and came back has by definition
-			// not been taking acknowledged writes in the meantime.
-			primary = claimedPrimary(status.Primary, observed)
-		}
-
-		if primary == "" {
-			// No member the operator ever published as primary is among the ones claiming the
-			// role, so there is no argument for either and picking one would be a guess. The
-			// status keeps the last primary it knew rather than forgetting it: that value is what
-			// a later pass needs to resolve this.
+			// No primary is published meanwhile, because none is confirmed.
+			status.Primary = ""
 			return false, fmt.Errorf("%w: %v", errSplit, observed.Primaries)
 		}
 

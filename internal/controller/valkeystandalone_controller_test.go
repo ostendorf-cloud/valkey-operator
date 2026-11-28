@@ -578,11 +578,13 @@ var _ = Describe("ValkeyStandalone controller", func() {
 			Expect(ready.Reason).To(Equal(ReasonSplitPrimary))
 		})
 
-		It("resolves a split in favour of the primary it published", func() {
-			// The sequence a persistent instance actually goes through: the primary goes away,
-			// this reconciler promotes the replica, and then the old primary comes back holding
-			// data and calling itself a primary. Nothing else can resolve that, there is no
-			// sentinel in this topology, and leaving it split means the instance never recovers.
+		It("does not pick a side because the status names one of the primaries", func() {
+			// The sequence a persistent instance goes through: the primary goes away, this
+			// reconciler promotes the replica, and then the old primary comes back holding data
+			// and calling itself a primary. The status still names the promoted member, but the
+			// status is display only. Re-attaching the other member on the strength of it would
+			// discard writes on the word of a field the members never confirmed, so the split is
+			// reported and left for a person.
 			create(func(instance *valkeyv1alpha1.ValkeyStandalone) {
 				instance.Spec.Replicas = 1
 			})
@@ -619,11 +621,17 @@ var _ = Describe("ValkeyStandalone controller", func() {
 			reconciler.Dialer = back.dialer()
 
 			_, err = reconciler.Reconcile(ctx, request)
-			Expect(err).NotTo(HaveOccurred())
+			Expect(err).To(HaveOccurred(), "the split is reported and retried with a backoff")
 
-			Expect(back.Followed).To(Equal([]string{"cache-0->cache-1"}),
-				"the member the status names keeps the role, the returning one is re-attached")
+			Expect(back.Followed).To(BeEmpty(), "no member is re-attached")
 			Expect(back.Promoted).To(BeEmpty())
+
+			Expect(get(&observed, name)).To(Succeed())
+			ready := meta.FindStatusCondition(observed.Status.Conditions, "Ready")
+			Expect(ready).NotTo(BeNil())
+			Expect(ready.Status).To(Equal(metav1.ConditionFalse))
+			Expect(ready.Reason).To(Equal(ReasonSplitPrimary))
+			Expect(observed.Status.Primary).To(BeEmpty(), "no member is confirmed as the primary")
 		})
 
 		It("is not Ready while a replica has not caught up, and looks again by itself", func() {

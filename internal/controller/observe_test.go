@@ -127,44 +127,6 @@ func TestObserveMembersDetectsTwoPrimaries(t *testing.T) {
 	}
 }
 
-func TestClaimedPrimary(t *testing.T) {
-	// The tie breaker for a split this reconciler has to resolve on its own: the member the
-	// status already names is the one clients have been writing to.
-	tests := []struct {
-		name      string
-		published string
-		primaries []string
-		want      string
-	}{
-		{
-			name:      "the published primary is claiming the role",
-			published: "cache-1",
-			primaries: []string{"cache-0", "cache-1"},
-			want:      "cache-1",
-		},
-		{
-			name:      "the published primary is not among them",
-			published: "cache-2",
-			primaries: []string{"cache-0", "cache-1"},
-		},
-		{
-			name:      "nothing was ever published",
-			primaries: []string{"cache-0", "cache-1"},
-		},
-		{name: "nobody claims the role", published: "cache-0"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := claimedPrimary(tt.published, observation{Primaries: tt.primaries})
-			if got != tt.want {
-				t.Errorf("claimedPrimary(%q, %v) = %q, want %q",
-					tt.published, tt.primaries, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestObservationUnformed(t *testing.T) {
 	// A new set is a row of primaries holding nothing, which must not be mistaken for members
 	// that disagree: refusing to act on it would leave every fresh instance unusable, and
