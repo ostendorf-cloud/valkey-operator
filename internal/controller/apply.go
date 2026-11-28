@@ -64,10 +64,18 @@ func deleteIfExists(ctx context.Context, c client.Client, obj client.Object) err
 	return nil
 }
 
-// hashContent is the identity of a rendered file, used to roll pods when their configuration moved
-// without the StatefulSet itself changing.
-func hashContent(content string) string {
-	sum := sha256.Sum256([]byte(content))
+// changeTrigger is the value that rolls the pods when their configuration moved without the
+// StatefulSet itself changing.
+//
+// It is derived from the configuration rendered without the credentials and from the version of
+// the Secret the credentials came from. The credentials themselves never enter it: a change to
+// them moves the Secret's version, and that is all the trigger needs to notice. A sentinel
+// configuration is rendered the same way and goes through this function too.
+func changeTrigger(withoutCredentials, secretName, secretVersion string) string {
+	// A length prefix keeps the parts from running into each other.
+	input := fmt.Sprintf("%d:%s\n%d:%s\n%s", len(withoutCredentials), withoutCredentials,
+		len(secretName), secretName, secretVersion)
+	sum := sha256.Sum256([]byte(input))
 	// Half the digest is plenty to notice a change and keeps the annotation readable.
 	return hex.EncodeToString(sum[:16])
 }

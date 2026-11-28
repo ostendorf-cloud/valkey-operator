@@ -28,6 +28,9 @@ type credentials struct {
 	SecretName string
 	// Key inside that Secret.
 	Key string
+	// Version is the resourceVersion of that Secret as read by this pass. It changes whenever the
+	// Secret does, which makes it the change trigger for the pods without reading the value.
+	Version string
 	// TLS is the client side of the instance's transport security, nil when it serves plain.
 	// Resolved from a Secret like the password, and carried alongside it because every dial that
 	// needs one needs the other.
@@ -70,7 +73,9 @@ func resolveAuth(
 		if err != nil {
 			return credentials{}, err
 		}
-		return credentials{Password: password, SecretName: secret.Name, Key: key}, nil
+		return credentials{
+			Password: password, SecretName: secret.Name, Key: key, Version: secret.ResourceVersion,
+		}, nil
 	}
 
 	generatedName := valkey.AuthSecretName(owner.GetName())
@@ -99,7 +104,9 @@ func resolveAuth(
 		createErr := c.Create(ctx, secret, fieldOwner)
 		switch {
 		case createErr == nil:
-			return credentials{Password: password, SecretName: generatedName, Key: key}, nil
+			return credentials{
+				Password: password, SecretName: generatedName, Key: key, Version: secret.ResourceVersion,
+			}, nil
 
 		case apierrors.IsAlreadyExists(createErr):
 			// The other pass won. Its password is the one that counts, and the one generated
@@ -121,7 +128,9 @@ func credentialsFromGenerated(secret *corev1.Secret, secretName, key string) (cr
 	if err != nil {
 		return credentials{}, err
 	}
-	return credentials{Password: password, SecretName: secretName, Key: key}, nil
+	return credentials{
+		Password: password, SecretName: secretName, Key: key, Version: secret.ResourceVersion,
+	}, nil
 }
 
 // readGeneratedAuth reads the Secret another pass has just created.

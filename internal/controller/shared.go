@@ -88,11 +88,21 @@ func validateSpec(spec valkeyv1alpha1.ValkeyCommonSpec) error {
 	return nil
 }
 
-// renderMemberConfig produces the member configuration and its hash.
+// renderMemberConfig produces the member configuration and the trigger that rolls the pods when it
+// changes. The trigger is derived from the configuration rendered without the credentials and
+// from the version of the Secret they came from, see changeTrigger.
 func renderMemberConfig(in instance, creds credentials) (string, string) {
-	rendered := valkey.Render(valkey.Settings{
+	settings := memberSettings(in)
+	shape := valkey.Render(settings)
+
+	settings.Password = creds.Password
+	return valkey.Render(settings), changeTrigger(shape, creds.SecretName, creds.Version)
+}
+
+// memberSettings is the member configuration before any credential is added to it.
+func memberSettings(in instance) valkey.Settings {
+	return valkey.Settings{
 		Topology:       in.Topology,
-		Password:       creds.Password,
 		TLS:            in.Spec.TLS.Enabled,
 		TLSAuthClients: in.Spec.TLS.RequireClientCerts,
 		// Only when there is a volume to write to. The append only file is how a member survives
@@ -105,8 +115,7 @@ func renderMemberConfig(in instance, creds credentials) (string, string) {
 		MaxMemory:       maxMemoryFromResources(in.Spec.Resources),
 		MaxMemoryPolicy: in.Spec.MaxMemoryPolicy,
 		Overrides:       in.Spec.Config,
-	})
-	return rendered, hashContent(rendered)
+	}
 }
 
 // reconcileConfigSecret applies the rendered member configuration.
