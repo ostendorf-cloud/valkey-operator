@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
 	"github.com/ostendorf-cloud/valkey-operator/internal/valkey"
@@ -79,11 +80,7 @@ func resolveAuth(
 	err := c.Get(ctx, name, &existing)
 	switch {
 	case err == nil:
-		password, readErr := valkey.PasswordFromSecret(&existing, key)
-		if readErr != nil {
-			return credentials{}, readErr
-		}
-		return credentials{Password: password, SecretName: generatedName, Key: key}, nil
+		return credentialsFromGenerated(&existing, generatedName, key)
 
 	case apierrors.IsNotFound(err):
 		password, genErr := valkey.GeneratePassword()
@@ -91,14 +88,53 @@ func resolveAuth(
 			return credentials{}, genErr
 		}
 		secret := valkey.AuthSecret(owner.GetName(), namespace, key, password, labels)
-		// Create rather than apply: two reconciles racing here must not both win and leave two
-		// different passwords behind. The loser reads the winner's Secret on its next pass.
-		if createErr := apply(ctx, c, scheme, owner, secret); createErr != nil {
-			return credentials{}, createErr
+		if refErr := controllerutil.SetControllerReference(owner, secret, scheme); refErr != nil {
+			return credentials{}, fmt.Errorf("set owner on auth secret %s: %w", name, refErr)
 		}
-		return credentials{Password: password, SecretName: generatedName, Key: key}, nil
+
+		// Create rather than apply: two reconciles racing here must not both win and leave two
+		// different passwords behind. Applying with ForceOwnership succeeds for both, and the
+		// second write replaces the password the first caller has already handed out. A Create
+		// has exactly one winner.
+		createErr := c.Create(ctx, secret, fieldOwner)
+		switch {
+		case createErr == nil:
+			return credentials{Password: password, SecretName: generatedName, Key: key}, nil
+
+		case apierrors.IsAlreadyExists(createErr):
+			// The other pass won. Its password is the one that counts, and the one generated
+			// here is dropped without ever having left this function.
+			return readGeneratedAuth(ctx, c, name, generatedName, key)
+
+		default:
+			return credentials{}, fmt.Errorf("create auth secret %s: %w", name, createErr)
+		}
 
 	default:
 		return credentials{}, fmt.Errorf("read generated auth secret %s: %w", name, err)
 	}
+}
+
+// credentialsFromGenerated reads the password out of the Secret the operator generated.
+func credentialsFromGenerated(secret *corev1.Secret, secretName, key string) (credentials, error) {
+	password, err := valkey.PasswordFromSecret(secret, key)
+	if err != nil {
+		return credentials{}, err
+	}
+	return credentials{Password: password, SecretName: secretName, Key: key}, nil
+}
+
+// readGeneratedAuth reads the Secret another pass has just created.
+//
+// A client that reads from a cache can still report it missing for a moment after the API server
+// refused the Create. That is an error here, which requeues the pass, and not a reason to
+// generate a second password.
+func readGeneratedAuth(
+	ctx context.Context, c client.Client, name types.NamespacedName, secretName, key string,
+) (credentials, error) {
+	var stored corev1.Secret
+	if err := c.Get(ctx, name, &stored); err != nil {
+		return credentials{}, fmt.Errorf("read auth secret %s created by another pass: %w", name, err)
+	}
+	return credentialsFromGenerated(&stored, secretName, key)
 }
