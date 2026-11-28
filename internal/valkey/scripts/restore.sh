@@ -39,6 +39,13 @@ if [ "${POD_NAME##*-}" != "0" ]; then
   exit 0
 fi
 
+# The snapshot is staged under a name no member ever writes and moved into place by one rename, so
+# dump.rdb and appendonlydir are either absent or complete. A run that dies mid download leaves
+# only the staging path. It is removed here, before the emptiness check, because a leftover would
+# make the directory look populated: the retry would exit 0 and the member would start without the
+# snapshot. A trap clears it after an ordinary failure, this line after a kill the trap cannot see.
+rm -rf "$DATA_DIR/dump.rdb.partial" "$DATA_DIR/appendonlydir.partial"
+
 if [ -n "$(ls -A "$DATA_DIR" 2>/dev/null)" ]; then
   echo "$DATA_DIR is not empty, leaving it alone"
   exit 0
@@ -56,25 +63,28 @@ else
 fi
 
 if [ "$APPENDONLY" = "yes" ]; then
-  aof_dir="$DATA_DIR/appendonlydir"
-  target="$aof_dir/appendonly.aof.1.base.rdb"
-  mkdir -p "$aof_dir"
+  final="$DATA_DIR/appendonlydir"
+  stage="$DATA_DIR/appendonlydir.partial"
+  target="$stage/appendonly.aof.1.base.rdb"
+  mkdir -p "$stage"
 else
-  target="$DATA_DIR/dump.rdb"
+  final="$DATA_DIR/dump.rdb"
+  stage="$DATA_DIR/dump.rdb.partial"
+  target="$stage"
 fi
 
-echo "restoring s3://$BUCKET/$key into $target"
-# Written to a temporary name first, so an interrupted download cannot leave a truncated rdb that
-# Valkey would then refuse to load.
-aws "$@" get-object --bucket "$BUCKET" --key "$key" "$target.partial" >/dev/null
-mv "$target.partial" "$target"
+trap 'rm -rf "$stage"' EXIT
+
+echo "restoring s3://$BUCKET/$key into $final"
+aws "$@" get-object --bucket "$BUCKET" --key "$key" "$target" >/dev/null
 
 if [ "$APPENDONLY" = "yes" ]; then
   # The manifest is what makes Valkey read the base file. Without it the directory is ignored and
   # the member starts empty, which is the silent failure this whole branch exists to avoid.
-  : >"$aof_dir/appendonly.aof.1.incr.aof"
+  : >"$stage/appendonly.aof.1.incr.aof"
   printf 'file appendonly.aof.1.base.rdb seq 1 type b\nfile appendonly.aof.1.incr.aof seq 1 type i\n' \
-    >"$aof_dir/appendonly.aof.manifest"
+    >"$stage/appendonly.aof.manifest"
 fi
+mv "$stage" "$final"
 
 echo "restored s3://$BUCKET/$key"
