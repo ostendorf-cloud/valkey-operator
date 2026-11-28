@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -17,6 +18,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
 )
 
 // The values below are canaries. They look like real credentials and appear nowhere in the
@@ -55,22 +58,117 @@ func leaksIn(cm *corev1.ConfigMap, canaries []string) []string {
 		}
 	}
 
-	check("name", cm.Name)
 	for key, value := range cm.Data {
 		check("data["+key+"]", key+"\n"+value)
 	}
 	for key, value := range cm.BinaryData {
 		check("binaryData["+key+"]", key+"\n"+string(value))
 	}
-	for key, value := range cm.Labels {
+
+	found = append(found, metadataLeaks(cm.ObjectMeta, canaries)...)
+	sort.Strings(found)
+
+	return found
+}
+
+// metadataLeaks names every place in object metadata that carries one of the canaries. Metadata is
+// readable by anyone who can list the object kind, and it ends up in events, logs and dashboards,
+// so a credential has no business in a name, a label or an annotation.
+func metadataLeaks(meta metav1.ObjectMeta, canaries []string) []string {
+	var found []string
+
+	check := func(where, value string) {
+		for _, canary := range canaries {
+			if strings.Contains(value, canary) {
+				found = append(found, where)
+				return
+			}
+		}
+	}
+
+	check("name", meta.Name)
+	for key, value := range meta.Labels {
 		check("labels["+key+"]", key+"="+value)
 	}
-	for key, value := range cm.Annotations {
+	for key, value := range meta.Annotations {
 		check("annotations["+key+"]", key+"="+value)
 	}
 
 	sort.Strings(found)
 	return found
+}
+
+// Where the builders put metadata. Every workload and Service the package builds is listed, with
+// the pod templates and the claim template nested in them.
+const (
+	metaStatefulSet         = "statefulset"
+	metaStatefulSetTemplate = "statefulset pod template"
+	metaStatefulSetClaim    = "statefulset data claim"
+	metaHeadless            = "headless service"
+	metaClient              = "client service"
+	metaRead                = "read service"
+	metaSentinel            = "sentinel service"
+	metaMetrics             = "metrics service"
+	metaCronJob             = "cronjob"
+	metaCronJobTemplate     = "cronjob job template"
+	metaCronJobPod          = "cronjob pod template"
+	metaSnapshot            = "snapshot job"
+	metaSnapshotPod         = "snapshot job pod template"
+)
+
+// builtMetadata renders one of every workload and Service builder and returns the metadata of each
+// object, keyed by where it sits. labels and annotations are the free form input a user controls
+// and the builders copy through.
+func builtMetadata(t *testing.T, labels, annotations map[string]string) map[string]metav1.ObjectMeta {
+	t.Helper()
+
+	members := baseOptions()
+	members.Labels = maps.Clone(labels)
+	members.Spec.PodLabels = maps.Clone(labels)
+	members.Spec.PodAnnotations = maps.Clone(annotations)
+	members.Spec.Persistence = valkeyv1alpha1.PersistenceSpec{Enabled: true}
+	set := MemberStatefulSet(members)
+
+	backup := backupOptions()
+	backup.Labels = maps.Clone(labels)
+	cron, err := BackupCronJob(backup)
+	if err != nil {
+		t.Fatalf("BackupCronJob() unexpected error: %v", err)
+	}
+	snapshot, err := SnapshotJob(backup, "before-upgrade")
+	if err != nil {
+		t.Fatalf("SnapshotJob() unexpected error: %v", err)
+	}
+
+	service := func(build func(map[string]string) *corev1.Service) metav1.ObjectMeta {
+		return build(maps.Clone(labels)).ObjectMeta
+	}
+
+	return map[string]metav1.ObjectMeta{
+		metaStatefulSet:         set.ObjectMeta,
+		metaStatefulSetTemplate: set.Spec.Template.ObjectMeta,
+		metaStatefulSetClaim:    set.Spec.VolumeClaimTemplates[0].ObjectMeta,
+		metaHeadless: service(func(l map[string]string) *corev1.Service {
+			return HeadlessService("cache", "data", TopologySentinel, true, l)
+		}),
+		metaClient: service(func(l map[string]string) *corev1.Service {
+			return ClientService("cache", "data", TopologySentinel, true, l)
+		}),
+		metaRead: service(func(l map[string]string) *corev1.Service {
+			return ReadService("cache", "data", TopologySentinel, true, l)
+		}),
+		metaSentinel: service(func(l map[string]string) *corev1.Service {
+			return SentinelService("cache", "data", true, l)
+		}),
+		metaMetrics: service(func(l map[string]string) *corev1.Service {
+			return MetricsService("cache", "data", TopologySentinel, l)
+		}),
+		metaCronJob:         cron.ObjectMeta,
+		metaCronJobTemplate: cron.Spec.JobTemplate.ObjectMeta,
+		metaCronJobPod:      cron.Spec.JobTemplate.Spec.Template.ObjectMeta,
+		metaSnapshot:        snapshot.ObjectMeta,
+		metaSnapshotPod:     snapshot.Spec.Template.ObjectMeta,
+	}
 }
 
 func TestScriptsConfigMapCarriesNoSecretValue(t *testing.T) {
@@ -220,6 +318,72 @@ func TestRenderedConfigsReachOnlySecrets(t *testing.T) {
 				if strings.Contains(value, instanceCanary) {
 					t.Errorf("label %q carries the password", key)
 				}
+			}
+		})
+	}
+}
+
+func TestWorkloadMetadataCarriesNoSecretValue(t *testing.T) {
+	// None of these builders receives a password. The Valkey password and the S3 keys reach the
+	// pods through secretKeyRef, so only the names of the Secrets are inputs. This keeps the
+	// metadata of every workload and Service clean, so a builder that later takes a password has
+	// to be fed one here before it can put it in a label or an annotation unseen.
+	metas := builtMetadata(t,
+		map[string]string{"app.kubernetes.io/managed-by": "valkey-operator"},
+		map[string]string{"example.com/owner": "platform"},
+	)
+
+	for where, meta := range metas {
+		t.Run(where, func(t *testing.T) {
+			if found := metadataLeaks(meta, secretCanaries()); len(found) != 0 {
+				t.Errorf("secret value in the metadata of the %s at %v", where, found)
+			}
+		})
+	}
+}
+
+func TestMetadataCheckCoversEveryWorkloadAndService(t *testing.T) {
+	// Without this the test above would pass whatever the walk skipped. A canary put into the free
+	// form input has to be found in every object the builders return, so a metadata field the
+	// check does not reach shows up as a missing location here.
+	metas := builtMetadata(t,
+		map[string]string{"auth": instanceCanary},
+		map[string]string{"note": instanceCanary},
+	)
+
+	// Only the member pod template takes annotations, every other location takes labels alone.
+	want := map[string][]string{
+		metaStatefulSet:         {"labels[auth]"},
+		metaStatefulSetTemplate: {"annotations[note]", "labels[auth]"},
+		metaStatefulSetClaim:    {"labels[auth]"},
+		metaHeadless:            {"labels[auth]"},
+		metaClient:              {"labels[auth]"},
+		metaRead:                {"labels[auth]"},
+		metaSentinel:            {"labels[auth]"},
+		metaMetrics:             {"labels[auth]"},
+		metaCronJob:             {"labels[auth]"},
+		metaCronJobTemplate:     {"labels[auth]"},
+		metaCronJobPod:          {"labels[auth]"},
+		metaSnapshot:            {"labels[auth]"},
+		metaSnapshotPod:         {"labels[auth]"},
+	}
+
+	for where := range metas {
+		if _, ok := want[where]; !ok {
+			t.Errorf("location %q is built but not listed in this test", where)
+		}
+	}
+
+	for where, wantFound := range want {
+		t.Run(where, func(t *testing.T) {
+			meta, ok := metas[where]
+			if !ok {
+				t.Fatalf("location %q is listed but not built", where)
+			}
+
+			got := metadataLeaks(meta, secretCanaries())
+			if !slices.Equal(got, wantFound) {
+				t.Errorf("metadataLeaks() = %v, want %v", got, wantFound)
 			}
 		})
 	}
