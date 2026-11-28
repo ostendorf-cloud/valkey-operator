@@ -1,0 +1,18 @@
+{
+  // markdownlint-cli2 does not read .gitignore, so these are listed by hand.
+  "ignores": [
+    "**/node_modules/**",
+    "**/CHANGELOG.md",
+    // One line, "@AGENTS.md", an include and not a document.
+    "CLAUDE.md",
+    ".task/**",
+    ".claude/worktrees/**"
+  ],
+  "config": {
+    "MD013": {
+      "line_length": 100,
+      "tables": false,
+      "code_blocks": false
+    }
+  }
+}

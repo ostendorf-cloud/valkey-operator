@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+
+# Agents
+.claude/settings.local.json
+.claude/.cc-writes/
+.claude/worktrees/
+
+# Go
+*.exe
+*.test
+*.out
+*.prof
+coverage.out
+
+# Build output: the manager binary and the rendered CRD bundle.
+bin/
+dist/
+
+# Task's scratch directory.
+.task/
