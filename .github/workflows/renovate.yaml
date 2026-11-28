@@ -1,0 +1,28 @@
+name: renovate
+
+on:
+  schedule:
+    - cron: "14 * * * *"
+  workflow_dispatch:
+  issues:
+    types: [edited]
+  # A pull request with a merge conflict starts no pull_request run, so a
+  # rebase tick on it needs this trigger. It also covers clean pull requests.
+  pull_request_target:
+    types: [edited]
+  # Renovate runs when the checks of a Renovate branch have finished. The
+  # list names every workflow that runs checks on a pull request: a
+  # workflow left out can leave a pending check, and Renovate then waits
+  # for the next scheduled tick.
+  workflow_run:
+    workflows: [checks, codeql, dco]
+    types: [completed]
+    branches: ["renovate/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    uses: ostendorf-cloud/workflows/.github/workflows/reusable-renovate.yaml@v0
+    secrets: inherit
