@@ -2,6 +2,7 @@
 # mise-action, so local and CI run identical versions. Nothing is installed any other way.
 [tools]
 task = "3"
+actionlint = "1"
 markdownlint-cli2 = "0.24.2"
 yamllint = "1"
 gitleaks = "8"

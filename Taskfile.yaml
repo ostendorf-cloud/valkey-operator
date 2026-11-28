@@ -29,6 +29,11 @@ tasks:
     cmds:
       - yamllint .
 
+  lint:actions:
+    desc: GitHub Actions workflow lint
+    cmds:
+      - actionlint
+
   lint:secrets:
     desc: Secret scan over the git history
     cmds:
@@ -39,5 +44,6 @@ tasks:
     cmds:
       - task: lint:markdown
       - task: lint:yaml
+      - task: lint:actions
       - task: lint:secrets
       - task: lint:agents-md
