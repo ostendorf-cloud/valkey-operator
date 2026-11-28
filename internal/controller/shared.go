@@ -91,6 +91,11 @@ func validateSpec(spec valkeyv1alpha1.ValkeyCommonSpec) error {
 // renderMemberConfig produces the member configuration and the trigger that rolls the pods when it
 // changes. The trigger is derived from the configuration rendered without the credentials and
 // from the version of the Secret they came from, see changeTrigger.
+//
+// The version is the Secret's resourceVersion, so any write to the Secret moves it, including one
+// that touches only its metadata, such as a label or an annotation. That rolls every member, one
+// at a time, although the password did not change. This applies to the Secret named by
+// spec.auth.secretRef and to the generated one alike.
 func renderMemberConfig(in instance, creds credentials) (string, string) {
 	settings := memberSettings(in)
 	shape := valkey.RenderShape(settings)
