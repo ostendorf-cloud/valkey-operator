@@ -43,11 +43,6 @@ func TestCommands(t *testing.T) {
 			want: []string{"INFO"},
 		},
 		{
-			name: "bgsave",
-			got:  cmdBGSave(),
-			want: []string{"BGSAVE"},
-		},
-		{
 			name: "config get",
 			got:  cmdConfigGet("maxmemory"),
 			want: []string{"CONFIG", "GET", "maxmemory"},
@@ -73,16 +68,6 @@ func TestCommands(t *testing.T) {
 			want: []string{"FAILOVER"},
 		},
 		{
-			name: "failover to a named replica",
-			got:  cmdFailoverTo("cache-1.cache-headless.data.svc.cluster.local", 6379),
-			want: []string{"FAILOVER", "TO", "cache-1.cache-headless.data.svc.cluster.local", "6379"},
-		},
-		{
-			name: "failover abort",
-			got:  cmdFailoverAbort(),
-			want: []string{"FAILOVER", "ABORT"},
-		},
-		{
 			name: "cluster info",
 			got:  cmdClusterInfo(),
 			want: []string{"CLUSTER", "INFO"},
@@ -103,11 +88,6 @@ func TestCommands(t *testing.T) {
 			want: []string{"CLUSTER", "MEET", "10.1.0.2", "6379"},
 		},
 		{
-			name: "cluster forget",
-			got:  cmdClusterForget("67ed2db"),
-			want: []string{"CLUSTER", "FORGET", "67ed2db"},
-		},
-		{
 			name: "cluster replicate",
 			got:  cmdClusterReplicate("07c37df"),
 			want: []string{"CLUSTER", "REPLICATE", "07c37df"},
@@ -116,11 +96,6 @@ func TestCommands(t *testing.T) {
 			name: "cluster addslotsrange",
 			got:  cmdClusterAddSlotsRange(0, 5460),
 			want: []string{"CLUSTER", "ADDSLOTSRANGE", "0", "5460"},
-		},
-		{
-			name: "cluster delslotsrange",
-			got:  cmdClusterDelSlotsRange(10923, 16383),
-			want: []string{"CLUSTER", "DELSLOTSRANGE", "10923", "16383"},
 		},
 		{
 			name: "setslot node assigns the slot last",
@@ -143,19 +118,9 @@ func TestCommands(t *testing.T) {
 			want: []string{"CLUSTER", "SETSLOT", "5461", "STABLE"},
 		},
 		{
-			name: "cluster countkeysinslot",
-			got:  cmdClusterCountKeysInSlot(5461),
-			want: []string{"CLUSTER", "COUNTKEYSINSLOT", "5461"},
-		},
-		{
 			name: "cluster getkeysinslot",
 			got:  cmdClusterGetKeysInSlot(5461, 100),
 			want: []string{"CLUSTER", "GETKEYSINSLOT", "5461", "100"},
-		},
-		{
-			name: "cluster failover",
-			got:  cmdClusterFailover(),
-			want: []string{"CLUSTER", "FAILOVER"},
 		},
 		{
 			name: "migrate carries the empty key and database zero",
@@ -188,16 +153,6 @@ func TestCommands(t *testing.T) {
 			want: []string{"SENTINEL", "MONITOR", "cache", "cache-0.cache-headless.data.svc.cluster.local", "6379", "2"},
 		},
 		{
-			name: "sentinel remove",
-			got:  cmdSentinelRemove("cache"),
-			want: []string{"SENTINEL", "REMOVE", "cache"},
-		},
-		{
-			name: "sentinel set",
-			got:  cmdSentinelSet("cache", "down-after-milliseconds", "5000"),
-			want: []string{"SENTINEL", "SET", "cache", "down-after-milliseconds", "5000"},
-		},
-		{
 			name: "sentinel failover",
 			got:  cmdSentinelFailover("cache"),
 			want: []string{"SENTINEL", "FAILOVER", "cache"},
@@ -221,16 +176,6 @@ func TestCommands(t *testing.T) {
 			name: "acl list",
 			got:  cmdACLList(),
 			want: []string{"ACL", "LIST"},
-		},
-		{
-			name: "acl load",
-			got:  cmdACLLoad(),
-			want: []string{"ACL", "LOAD"},
-		},
-		{
-			name: "acl save",
-			got:  cmdACLSave(),
-			want: []string{"ACL", "SAVE"},
 		},
 	}
 

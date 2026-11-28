@@ -30,8 +30,6 @@ func cmdInfo(sections ...string) []string {
 	return out
 }
 
-func cmdBGSave() []string { return []string{"BGSAVE"} }
-
 func cmdConfigGet(parameter string) []string {
 	return []string{"CONFIG", "GET", parameter}
 }
@@ -58,14 +56,6 @@ func cmdReplicaOfNoOne() []string {
 // first. This is the coordinated path used during an upgrade.
 func cmdFailover() []string { return []string{"FAILOVER"} }
 
-// cmdFailoverTo targets one replica instead of letting the primary choose.
-func cmdFailoverTo(host string, port int) []string {
-	return []string{"FAILOVER", "TO", host, strconv.Itoa(port)}
-}
-
-// cmdFailoverAbort cancels a failover that has not completed.
-func cmdFailoverAbort() []string { return []string{"FAILOVER", "ABORT"} }
-
 // Cluster.
 
 func cmdClusterInfo() []string  { return []string{"CLUSTER", "INFO"} }
@@ -76,10 +66,6 @@ func cmdClusterMeet(host string, port int) []string {
 	return []string{"CLUSTER", "MEET", host, strconv.Itoa(port)}
 }
 
-func cmdClusterForget(nodeID string) []string {
-	return []string{"CLUSTER", "FORGET", nodeID}
-}
-
 func cmdClusterReplicate(primaryID string) []string {
 	return []string{"CLUSTER", "REPLICATE", primaryID}
 }
@@ -88,10 +74,6 @@ func cmdClusterReplicate(primaryID string) []string {
 // third of the keyspace is one command instead of 5461.
 func cmdClusterAddSlotsRange(from, to int) []string {
 	return []string{"CLUSTER", "ADDSLOTSRANGE", strconv.Itoa(from), strconv.Itoa(to)}
-}
-
-func cmdClusterDelSlotsRange(from, to int) []string {
-	return []string{"CLUSTER", "DELSLOTSRANGE", strconv.Itoa(from), strconv.Itoa(to)}
 }
 
 // cmdClusterSetSlotNode assigns a slot to a node, which is the last step of migrating it.
@@ -115,17 +97,8 @@ func cmdClusterSetSlotStable(slot int) []string {
 	return []string{"CLUSTER", "SETSLOT", strconv.Itoa(slot), "STABLE"}
 }
 
-func cmdClusterCountKeysInSlot(slot int) []string {
-	return []string{"CLUSTER", "COUNTKEYSINSLOT", strconv.Itoa(slot)}
-}
-
 func cmdClusterGetKeysInSlot(slot, count int) []string {
 	return []string{"CLUSTER", "GETKEYSINSLOT", strconv.Itoa(slot), strconv.Itoa(count)}
-}
-
-// cmdClusterFailover is the cluster mode failover, distinct from the replication FAILOVER.
-func cmdClusterFailover() []string {
-	return []string{"CLUSTER", "FAILOVER"}
 }
 
 // cmdMigrateKeys moves keys of one slot to another node. The empty key argument is required by the
@@ -162,14 +135,6 @@ func cmdSentinelMonitor(name, host string, port int, quorum int) []string {
 	return []string{"SENTINEL", "MONITOR", name, host, strconv.Itoa(port), strconv.Itoa(quorum)}
 }
 
-func cmdSentinelRemove(name string) []string {
-	return []string{"SENTINEL", "REMOVE", name}
-}
-
-func cmdSentinelSet(name, option, value string) []string {
-	return []string{"SENTINEL", "SET", name, option, value}
-}
-
 func cmdSentinelFailover(name string) []string {
 	return []string{"SENTINEL", "FAILOVER", name}
 }
@@ -188,10 +153,3 @@ func cmdACLDelUser(username string) []string {
 }
 
 func cmdACLList() []string { return []string{"ACL", "LIST"} }
-
-// cmdACLLoad reloads the ACL file. Required after the operator rewrites it, because Valkey does
-// not watch the file.
-func cmdACLLoad() []string { return []string{"ACL", "LOAD"} }
-
-// cmdACLSave persists the in memory ACL to the ACL file.
-func cmdACLSave() []string { return []string{"ACL", "SAVE"} }

@@ -211,24 +211,9 @@ func (c *Client) Failover(ctx context.Context) error {
 	return c.exec(ctx, cmdFailover())
 }
 
-// FailoverTo hands over to one named replica.
-func (c *Client) FailoverTo(ctx context.Context, host string, port int) error {
-	return c.exec(ctx, cmdFailoverTo(host, port))
-}
-
-// AbortFailover cancels a failover that has not completed.
-func (c *Client) AbortFailover(ctx context.Context) error {
-	return c.exec(ctx, cmdFailoverAbort())
-}
-
 // ClusterMeet introduces another node.
 func (c *Client) ClusterMeet(ctx context.Context, host string, port int) error {
 	return c.exec(ctx, cmdClusterMeet(host, port))
-}
-
-// ClusterForget removes a node from this node's view.
-func (c *Client) ClusterForget(ctx context.Context, nodeID string) error {
-	return c.exec(ctx, cmdClusterForget(nodeID))
 }
 
 // ClusterReplicate makes this node a replica of a primary.
@@ -239,11 +224,6 @@ func (c *Client) ClusterReplicate(ctx context.Context, primaryID string) error {
 // ClusterAddSlots claims an inclusive slot range.
 func (c *Client) ClusterAddSlots(ctx context.Context, slots valkey.SlotRange) error {
 	return c.exec(ctx, cmdClusterAddSlotsRange(slots.From, slots.To))
-}
-
-// ClusterDelSlots releases an inclusive slot range.
-func (c *Client) ClusterDelSlots(ctx context.Context, slots valkey.SlotRange) error {
-	return c.exec(ctx, cmdClusterDelSlotsRange(slots.From, slots.To))
 }
 
 // ClusterSetSlotNode assigns a slot to a node, the last step of a migration.
@@ -267,23 +247,6 @@ func (c *Client) ClusterSetSlotStable(ctx context.Context, slot int) error {
 	return c.exec(ctx, cmdClusterSetSlotStable(slot))
 }
 
-// ClusterFailover is the cluster mode failover, run against the replica taking over.
-func (c *Client) ClusterFailover(ctx context.Context) error {
-	return c.exec(ctx, cmdClusterFailover())
-}
-
-// CountKeysInSlot reports how many keys a slot holds, which is how a drain knows it is done.
-func (c *Client) CountKeysInSlot(ctx context.Context, slot int) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-
-	count, err := c.conn.Do(ctx, c.build(cmdClusterCountKeysInSlot(slot))).AsInt64()
-	if err != nil {
-		return 0, fmt.Errorf("cluster countkeysinslot on %s: %w", c.address, err)
-	}
-	return count, nil
-}
-
 // KeysInSlot returns up to count keys of a slot.
 func (c *Client) KeysInSlot(ctx context.Context, slot, count int) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -303,11 +266,6 @@ func (c *Client) MigrateKeys(ctx context.Context, host string, port int, keys []
 		return fmt.Errorf("migrate to %s: no keys given", host)
 	}
 	return c.exec(ctx, cmdMigrateKeys(host, port, int(c.timeout.Milliseconds()), keys))
-}
-
-// BGSave starts a background snapshot, which is what a backup run triggers.
-func (c *Client) BGSave(ctx context.Context) error {
-	return c.exec(ctx, cmdBGSave())
 }
 
 // SentinelPrimary asks a sentinel which member it currently considers the primary.
@@ -336,16 +294,6 @@ func (c *Client) SentinelMonitor(ctx context.Context, name, host string, port, q
 	return c.exec(ctx, cmdSentinelMonitor(name, host, port, quorum))
 }
 
-// SentinelSet changes one option of a monitored primary.
-func (c *Client) SentinelSet(ctx context.Context, name, option, value string) error {
-	return c.exec(ctx, cmdSentinelSet(name, option, value))
-}
-
-// SentinelRemove stops watching a primary, which is how a deleted resource is cleaned up.
-func (c *Client) SentinelRemove(ctx context.Context, name string) error {
-	return c.exec(ctx, cmdSentinelRemove(name))
-}
-
 // SentinelFailover asks sentinel to promote a replica.
 func (c *Client) SentinelFailover(ctx context.Context, name string) error {
 	return c.exec(ctx, cmdSentinelFailover(name))
@@ -359,14 +307,4 @@ func (c *Client) ACLSetUser(ctx context.Context, username string, rules []string
 // ACLDelUser removes a user.
 func (c *Client) ACLDelUser(ctx context.Context, username string) error {
 	return c.exec(ctx, cmdACLDelUser(username))
-}
-
-// ACLLoad reloads the ACL file. Valkey does not watch it, so this follows every rewrite.
-func (c *Client) ACLLoad(ctx context.Context) error {
-	return c.exec(ctx, cmdACLLoad())
-}
-
-// ACLSave writes the in memory ACL back to the file.
-func (c *Client) ACLSave(ctx context.Context) error {
-	return c.exec(ctx, cmdACLSave())
 }
