@@ -4,6 +4,9 @@
 package controller
 
 import (
+	"context"
+	"errors"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -15,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -74,6 +78,21 @@ var _ = Describe("ValkeyStandalone controller", func() {
 			})
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(Equal(ctrl.Result{}))
+		})
+	})
+
+	Context("when the status write conflicts", func() {
+		It("schedules another pass instead of dropping this one", func() {
+			// The write of one pass comes back as an event while the next pass still reads the
+			// version from before. Losing the pass would lose what it concluded about the
+			// members, and nothing in Kubernetes wakes the operator when only Valkey changed.
+			create(nil)
+
+			reconciler.Client = conflictingStatusClient{Client: k8sClient}
+
+			result, err := reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(requeueConflict))
 		})
 	})
 
@@ -866,3 +885,25 @@ var _ = Describe("ValkeyStandalone controller", func() {
 		})
 	})
 })
+
+// conflictingStatusClient answers every status write with a conflict and passes everything else
+// to the client it wraps.
+type conflictingStatusClient struct {
+	client.Client
+}
+
+func (c conflictingStatusClient) Status() client.SubResourceWriter {
+	return conflictingStatusWriter{SubResourceWriter: c.Client.Status()}
+}
+
+type conflictingStatusWriter struct {
+	client.SubResourceWriter
+}
+
+func (conflictingStatusWriter) Update(
+	_ context.Context, obj client.Object, _ ...client.SubResourceUpdateOption,
+) error {
+	return apierrors.NewConflict(
+		schema.GroupResource{Group: valkeyv1alpha1.GroupVersion.Group, Resource: "valkeystandalones"},
+		obj.GetName(), errors.New("the object has been modified"))
+}
