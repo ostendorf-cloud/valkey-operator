@@ -382,29 +382,6 @@ func wholeInstanceSchedule(in instance) []backupSchedule {
 	return []backupSchedule{{SourceHost: backupSource(in)}}
 }
 
-// shardSchedules is one schedule per shard of a cluster.
-//
-// A single dump would hold the slots of whichever node it reached and nothing else, which looks
-// like a backup and restores a third of the data.
-func shardSchedules(in instance, shards, replicasPerShard int32) []backupSchedule {
-	out := make([]backupSchedule, 0, shards)
-	for shard := int32(0); shard < shards; shard++ {
-		set := valkey.ShardName(in.Name, shard)
-
-		// The highest ordinal is a replica wherever the shard has one, so the dump does not
-		// land on the member taking writes. A replica holds the shard's whole data set.
-		ordinal := replicasPerShard
-		pod := valkey.PodName(set, ordinal)
-
-		index := shard
-		out = append(out, backupSchedule{
-			SourceHost: valkey.PodFQDN(pod, valkey.HeadlessServiceName(in.Name), in.Namespace),
-			Shard:      &index,
-		})
-	}
-	return out
-}
-
 // rollUpgrade advances a rolling restart by one step and reports whether the members are all on
 // the current revision.
 //
@@ -469,66 +446,6 @@ func rollUpgrade(
 	}
 
 	return false, nil
-}
-
-// reportShardBackupRuns aggregates the per shard schedules into one status.
-//
-// The oldest successful run wins, because a set of shard snapshots is only as recent as its oldest
-// member: restoring from a mixed set gives one shard yesterday's data. A shard that has never
-// succeeded leaves the time unset and is named, rather than being averaged away.
-func reportShardBackupRuns(
-	ctx context.Context, c client.Client, in instance, schedules []backupSchedule,
-) (*valkeyv1alpha1.BackupStatus, error) {
-	if !in.Spec.Backup.Enabled || len(schedules) == 0 {
-		return nil, nil
-	}
-
-	status := &valkeyv1alpha1.BackupStatus{}
-	var missing []string
-
-	for _, name := range backupScheduleNames(in, schedules) {
-		job := &batchv1.CronJob{ObjectMeta: objectMeta(name, in.Namespace, nil)}
-		if err := c.Get(ctx, client.ObjectKeyFromObject(job), job); err != nil {
-			if apierrors.IsNotFound(err) {
-				missing = append(missing, name)
-				continue
-			}
-			return nil, fmt.Errorf("get backup schedule %s: %w", name, err)
-		}
-
-		if job.Status.LastSuccessfulTime == nil {
-			missing = append(missing, name)
-			continue
-		}
-		if status.LastSuccessTime == nil || job.Status.LastSuccessfulTime.Before(status.LastSuccessTime) {
-			status.LastSuccessTime = job.Status.LastSuccessfulTime
-		}
-	}
-
-	if len(missing) > 0 {
-		// Unset rather than the newest of the others: a time here would read as "everything is
-		// backed up as of then", which is exactly what is not true.
-		status.LastSuccessTime = nil
-		status.LastFailureMessage = fmt.Sprintf("no successful snapshot yet for %v", missing)
-	}
-
-	return status, nil
-}
-
-// podIP is the address a member answers on, empty while the pod has none yet.
-//
-// Needed where a Valkey command takes an address rather than a name, which the cluster handshake
-// does. Everything else addresses members by their stable pod DNS name.
-func podIP(ctx context.Context, c client.Client, namespace, pod string) (string, error) {
-	var member corev1.Pod
-	key := client.ObjectKey{Namespace: namespace, Name: pod}
-	if err := c.Get(ctx, key, &member); err != nil {
-		if apierrors.IsNotFound(err) {
-			return "", nil
-		}
-		return "", fmt.Errorf("get pod %s: %w", key, err)
-	}
-	return member.Status.PodIP, nil
 }
 
 // alignReplicas points every member that is not the primary at it.
