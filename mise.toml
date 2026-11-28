@@ -1,8 +1,18 @@
 # Every tool this repository needs, pinned. CI installs from this same file through
 # mise-action, so local and CI run identical versions. Nothing is installed any other way.
 [tools]
+go = "1.27.4"
 task = "3"
+# Pinned to the patch, not "2": a golangci-lint release is built against one Go patch and
+# cannot read the stdlib export data of a newer one, so the two versions move together.
+golangci-lint = "2.15.0"
+# Ships controller-gen, which generates the deepcopy methods and the CRDs. It is never
+# installed with go install and never enters go.mod as a tool directive.
+kube-controller-tools = "0.23.0"
 actionlint = "1"
 markdownlint-cli2 = "0.24.2"
 yamllint = "1"
 gitleaks = "8"
+# addlicense has no short name in the mise registry. It is the one entry here
+# that needs the explicit aqua backend prefix to resolve.
+"aqua:google/addlicense" = "1.2.0"

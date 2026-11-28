@@ -1,0 +1,50 @@
+version: "2"
+
+run:
+  allow-parallel-runners: true
+
+linters:
+  default: none
+  enable:
+    # Correctness
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    # Errors and context
+    - errorlint
+    - noctx
+    - bodyclose
+    # Style and logging
+    - revive
+    - misspell
+    - sloglint
+    # Security
+    - gosec
+  settings:
+    revive:
+      rules:
+        - name: comment-spacings
+        - name: import-shadowing
+  exclusions:
+    # Generated code is excluded by path, never with inline comments.
+    paths:
+      - api/v1alpha1/zz_generated.deepcopy.go
+    rules:
+      # The e2e harness drives the cluster by shelling out to kubectl and kind. Its arguments are
+      # constants from the suite, never external input, and the commands are bounded by Ginkgo's
+      # own timeouts rather than a context. Both categories apply to the harness as a whole, so
+      # they are excluded by path instead of annotated call by call.
+      - linters:
+          - gosec
+          - noctx
+        path: ^test/
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  exclusions:
+    paths:
+      - api/v1alpha1/zz_generated.deepcopy.go
