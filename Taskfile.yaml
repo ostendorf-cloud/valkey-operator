@@ -47,10 +47,10 @@ tasks:
           $(find . -name "*.go" -not -path "./.claude/worktrees/*")
 
   lint:shell:
-    desc: Shell lint and format check over the embedded scripts
+    desc: Shell lint and format check over every tracked shell script
     cmds:
-      - shellcheck internal/valkey/scripts/*.sh
-      - shfmt --diff --indent 2 --case-indent internal/valkey/scripts/*.sh
+      - shellcheck $(git ls-files '*.sh')
+      - shfmt --diff --indent 2 --case-indent $(git ls-files '*.sh')
 
   lint:markdown:
     desc: Markdown lint
