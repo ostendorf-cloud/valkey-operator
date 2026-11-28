@@ -217,6 +217,9 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 
 	status.Members = observed.Members
 	status.ReadyReplicas = observed.InSyncReplicas
+	// Published again below once the members confirm one primary. Every path that returns before
+	// that point leaves it empty rather than showing the previous pass's answer.
+	status.Primary = ""
 
 	in := newInstance(instance, valkey.TopologyStandalone, instance.Spec.ValkeyCommonSpec, replicas)
 
@@ -236,10 +239,7 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 			// matter. The status is display only, so it is no argument for either side, and
 			// re-attaching a member discards what is on it. Report the split, change nothing and
 			// let the error requeue the pass: a person resolves it, and the pass after that sees
-			// one primary again.
-			//
-			// No primary is published meanwhile, because none is confirmed.
-			status.Primary = ""
+			// one primary again. No primary is published meanwhile, because none is confirmed.
 			return false, fmt.Errorf("%w: %v", errSplit, observed.Primaries)
 		}
 

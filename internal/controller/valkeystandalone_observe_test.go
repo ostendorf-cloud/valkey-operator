@@ -149,6 +149,65 @@ func TestObserveMembersLabelsNoPodInASplitWithAnUnlabelledMember(t *testing.T) {
 	}
 }
 
+func TestObserveMembersDropsAStalePrimaryFromTheStatus(t *testing.T) {
+	t.Parallel()
+
+	cache0 := valkey.PodFQDN("cache-0", "cache-headless", "data")
+	cache1 := valkey.PodFQDN("cache-1", "cache-headless", "data")
+
+	tests := []struct {
+		name    string
+		members map[string]*fakeMember
+		want    string
+	}{
+		{
+			name: "a late member is attached to the primary",
+			members: map[string]*fakeMember{
+				"cache-0": primary(100, "9.1.0"),
+				"cache-1": replica(cache0, 100, true, "9.1.0"),
+				"cache-2": primary(0, "9.1.0"),
+			},
+		},
+		{
+			name: "a replica is promoted because none is primary",
+			members: map[string]*fakeMember{
+				"cache-1": replica(cache0, 100, true, "9.1.0"),
+				"cache-2": replica(cache1, 80, true, "9.1.0"),
+			},
+		},
+		{
+			name: "one primary is confirmed",
+			members: map[string]*fakeMember{
+				"cache-0": primary(100, "9.1.0"),
+				"cache-1": replica(cache0, 100, true, "9.1.0"),
+				"cache-2": replica(cache0, 100, true, "9.1.0"),
+			},
+			want: "cache-0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cluster := newFakeCluster()
+			for pod, member := range tt.members {
+				cluster.set(pod, member)
+			}
+			// The previous pass saw cache-1 as the primary, which no member confirms now.
+			fixture := newObserveFixture(t, cluster, 3, nil, "cache-1")
+
+			if _, err := fixture.observe(t); err != nil {
+				t.Fatalf("observe: %v", err)
+			}
+
+			if got := fixture.status.Primary; got != tt.want {
+				t.Errorf("status primary = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestObserveMembersLabelsTheRolesOnceOnePrimaryRemains(t *testing.T) {
 	t.Parallel()
 
