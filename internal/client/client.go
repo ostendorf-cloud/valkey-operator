@@ -47,6 +47,11 @@ type Client struct {
 	conn    valkeygo.Client
 	address string
 	timeout time.Duration
+
+	// username and password are kept to authenticate the destination of a MIGRATE. They never
+	// appear in an error or a log line.
+	username string
+	password string
 }
 
 // New connects to a member. A member that is down returns an error here, which a reconciler reads
@@ -87,7 +92,13 @@ func New(opts Options) (*Client, error) {
 		return nil, fmt.Errorf("connect to %s: %w", address, err)
 	}
 
-	return &Client{conn: conn, address: address, timeout: timeout}, nil
+	return &Client{
+		conn:     conn,
+		address:  address,
+		timeout:  timeout,
+		username: opts.Username,
+		password: opts.Password,
+	}, nil
 }
 
 // verifyingTLS returns the config the connection dials with: a copy of conf that names the server
@@ -331,7 +342,17 @@ func (c *Client) MigrateKeys(ctx context.Context, host string, port int, keys []
 	if len(keys) == 0 {
 		return fmt.Errorf("migrate to %s: no keys given", host)
 	}
-	return c.exec(ctx, cmdMigrateKeys(host, port, int(c.timeout.Milliseconds()), keys))
+	// The destination is a member of the same instance, so it takes the credentials this client
+	// authenticated with.
+	cmd := cmdMigrateKeys(host, port, migrateTimeoutMillis(c.timeout), c.username, c.password, keys)
+	return c.exec(ctx, cmd)
+}
+
+// migrateTimeoutMillis is the timeout MIGRATE gives its connection to the destination. It is a
+// fifth shorter than the deadline of the command, so the server reports a slow destination before
+// the client gives up on the whole call and a refusal is not read as a lost connection.
+func migrateTimeoutMillis(commandTimeout time.Duration) int {
+	return max(int((commandTimeout - commandTimeout/5).Milliseconds()), 1)
 }
 
 // SentinelPrimary asks a sentinel which member it currently considers the primary.

@@ -124,8 +124,23 @@ func TestCommands(t *testing.T) {
 		},
 		{
 			name: "migrate carries the empty key and database zero",
-			got:  cmdMigrateKeys("10.1.0.2", 6379, 5000, []string{"a", "b"}),
+			got:  cmdMigrateKeys("10.1.0.2", 6379, 5000, "", "", []string{"a", "b"}),
 			want: []string{"MIGRATE", "10.1.0.2", "6379", "", "0", "5000", "KEYS", "a", "b"},
+		},
+		{
+			name: "migrate with a user authenticates with auth2 before the keys",
+			got:  cmdMigrateKeys("10.1.0.2", 6379, 5000, "admin", "pw", []string{"a", "b"}),
+			want: []string{"MIGRATE", "10.1.0.2", "6379", "", "0", "5000", "AUTH2", "admin", "pw", "KEYS", "a", "b"},
+		},
+		{
+			name: "migrate with a password alone authenticates with auth",
+			got:  cmdMigrateKeys("10.1.0.2", 6379, 5000, "", "pw", []string{"a"}),
+			want: []string{"MIGRATE", "10.1.0.2", "6379", "", "0", "5000", "AUTH", "pw", "KEYS", "a"},
+		},
+		{
+			name: "migrate with a user and no password sends no authentication",
+			got:  cmdMigrateKeys("10.1.0.2", 6379, 5000, "admin", "", []string{"a"}),
+			want: []string{"MIGRATE", "10.1.0.2", "6379", "", "0", "5000", "KEYS", "a"},
 		},
 		{
 			name: "sentinel primary keeps the protocol spelling",
@@ -190,7 +205,7 @@ func TestCommands(t *testing.T) {
 
 func TestMigrateKeysWithNoKeys(t *testing.T) {
 	// The KEYS form with no key is a protocol error, so the caller must not be handed one.
-	got := cmdMigrateKeys("10.1.0.2", 6379, 5000, nil)
+	got := cmdMigrateKeys("10.1.0.2", 6379, 5000, "", "", nil)
 	if slices.Contains(got, "KEYS") && len(got) == 7 {
 		t.Skip("guarded by the caller, which never migrates an empty key set")
 	}
@@ -207,7 +222,7 @@ func TestACLSetUserDoesNotAliasTheRules(t *testing.T) {
 
 func TestMigrateKeysDoesNotAliasTheKeys(t *testing.T) {
 	keys := []string{"a", "b"}
-	_ = cmdMigrateKeys("10.1.0.2", 6379, 5000, keys)
+	_ = cmdMigrateKeys("10.1.0.2", 6379, 5000, "admin", "pw", keys)
 	if !slices.Equal(keys, []string{"a", "b"}) {
 		t.Errorf("cmdMigrateKeys mutated its argument: %q", keys)
 	}

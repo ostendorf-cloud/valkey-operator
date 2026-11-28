@@ -103,8 +103,20 @@ func cmdClusterGetKeysInSlot(slot, count int) []string {
 
 // cmdMigrateKeys moves keys of one slot to another node. The empty key argument is required by the
 // protocol when the KEYS form is used, and db 0 is the only database a cluster has.
-func cmdMigrateKeys(host string, port int, timeoutMillis int, keys []string) []string {
-	cmd := []string{"MIGRATE", host, strconv.Itoa(port), "", "0", strconv.Itoa(timeoutMillis), "KEYS"}
+//
+// The destination is authenticated with the credentials given: AUTH2 username password for a named
+// user, AUTH password for a password alone, nothing for an empty password. Both options sit after
+// the timeout and before KEYS, the order of the MIGRATE grammar in the command table that the
+// valkey-go builder is generated from (migrate: timeout, COPY, REPLACE, AUTH or AUTH2, KEYS).
+func cmdMigrateKeys(host string, port int, timeoutMillis int, username, password string, keys []string) []string {
+	cmd := []string{"MIGRATE", host, strconv.Itoa(port), "", "0", strconv.Itoa(timeoutMillis)}
+	switch {
+	case password != "" && username != "":
+		cmd = append(cmd, "AUTH2", username, password)
+	case password != "":
+		cmd = append(cmd, "AUTH", password)
+	}
+	cmd = append(cmd, "KEYS")
 	return append(cmd, keys...)
 }
 

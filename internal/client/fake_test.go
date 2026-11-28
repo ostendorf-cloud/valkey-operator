@@ -92,6 +92,13 @@ func (s *fakeServer) respond(handler func(args []string) string) {
 	s.handler = handler
 }
 
+// received returns the commands seen so far, the ones sent on connect included.
+func (s *fakeServer) received() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string(nil), s.commands...)
+}
+
 // readCommand reads one RESP array of bulk strings.
 func readCommand(r *bufio.Reader) ([]string, error) {
 	line, err := r.ReadString('\n')
