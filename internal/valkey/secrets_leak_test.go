@@ -75,7 +75,9 @@ func leaksIn(cm *corev1.ConfigMap, canaries []string) []string {
 
 func TestScriptsConfigMapCarriesNoSecretValue(t *testing.T) {
 	// The only ConfigMap the package builds. The scripts get their credentials from environment
-	// variables that reference a Secret, so no canary may be in what it renders.
+	// variables that reference a Secret. ScriptsConfigMap takes no credential as input, so a
+	// canary search over its output could never fail. What can go wrong is a script that embeds
+	// a credential of its own, whatever it looks like, and the search below looks for that.
 	cm, err := ScriptsConfigMap("cache", "data", map[string]string{"app.kubernetes.io/name": "valkey"})
 	if err != nil {
 		t.Fatalf("ScriptsConfigMap() unexpected error: %v", err)
@@ -84,11 +86,7 @@ func TestScriptsConfigMapCarriesNoSecretValue(t *testing.T) {
 	if len(cm.Data) == 0 {
 		t.Fatal("the ConfigMap is empty, so the check below proves nothing")
 	}
-	if found := leaksIn(cm, secretCanaries()); len(found) != 0 {
-		t.Errorf("secret value in a ConfigMap at %v", found)
-	}
 
-	// The scripts must not embed a credential of their own either, whatever it looks like.
 	for name, body := range cm.Data {
 		for _, forbidden := range []string{"AWS_SECRET_ACCESS_KEY=", "VALKEYCLI_AUTH=", "requirepass", "auth-pass"} {
 			if strings.Contains(body, forbidden) {
