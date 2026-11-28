@@ -22,4 +22,4 @@ jobs:
   analyze:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-codeql.yaml@v0
     with:
-      languages: '["actions"]'
+      languages: '["actions", "go"]'
