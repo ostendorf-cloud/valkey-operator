@@ -46,6 +46,12 @@ tasks:
         addlicense -check -c "Simon Ostendorf" -y 2026 -l apache -s=only \
           $(find . -name "*.go" -not -path "./.claude/worktrees/*")
 
+  lint:shell:
+    desc: Shell lint and format check over the embedded scripts
+    cmds:
+      - shellcheck internal/valkey/scripts/*.sh
+      - shfmt --diff --indent 2 --case-indent internal/valkey/scripts/*.sh
+
   lint:markdown:
     desc: Markdown lint
     cmds:
@@ -105,6 +111,7 @@ tasks:
       - task: lint:vet
       - task: lint:golangci
       - task: lint:license
+      - task: lint:shell
       - task: validate:generated
       - task: test:go
       - task: lint:markdown
