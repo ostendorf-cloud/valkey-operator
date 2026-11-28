@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	valkeygo "github.com/valkey-io/valkey-go"
@@ -129,9 +130,50 @@ func (c *Client) do(ctx context.Context, tokens []string) (string, error) {
 
 	out, err := c.conn.Do(ctx, c.build(tokens)).ToString()
 	if err != nil {
-		return "", fmt.Errorf("%s on %s: %w", tokens[0], c.address, err)
+		return "", c.failure(tokens, err)
 	}
 	return stripVerbatimFormat(out), nil
+}
+
+// failure turns the error of a command into the error that leaves the client.
+//
+// A server refusal can quote the argument it refused word for word, and for a command that carries
+// a credential that argument is the credential. Such a refusal is reduced to the error code the
+// server sent, and the server text is kept out of the returned error. The caller still learns which
+// command was refused and by whom. Every other error keeps its cause.
+func (c *Client) failure(tokens []string, err error) error {
+	if reply, ok := valkeygo.IsValkeyErr(err); ok && carriesCredentials(tokens) {
+		return fmt.Errorf("%s on %s: refused by the server with %s, text withheld", tokens[0], c.address, errorCode(reply.Error()))
+	}
+	return fmt.Errorf("%s on %s: %w", tokens[0], c.address, err)
+}
+
+// errorCode returns the leading code word of a server error, such as ERR or WRONGPASS. A message
+// that does not start with one is reported as the generic ERR.
+func errorCode(message string) string {
+	code, _, _ := strings.Cut(message, " ")
+	if code == "" || strings.ToUpper(code) != code {
+		return "ERR"
+	}
+	return code
+}
+
+// carriesCredentials reports whether a command can hold a password, a password hash or an ACL
+// rule among its arguments, so a server reply to it may quote one.
+func carriesCredentials(tokens []string) bool {
+	if len(tokens) == 0 {
+		return false
+	}
+	switch strings.ToUpper(tokens[0]) {
+	case "AUTH", "HELLO", "MIGRATE":
+		return true
+	case "ACL":
+		return len(tokens) > 1 && strings.EqualFold(tokens[1], "SETUSER")
+	case "CONFIG":
+		return len(tokens) > 2 && strings.EqualFold(tokens[1], "SET") &&
+			(strings.EqualFold(tokens[2], "requirepass") || strings.EqualFold(tokens[2], "masterauth"))
+	}
+	return false
 }
 
 // stripVerbatimFormat removes the format marker a RESP3 verbatim string carries.
@@ -164,7 +206,7 @@ func (c *Client) exec(ctx context.Context, tokens []string) error {
 	defer cancel()
 
 	if err := c.conn.Do(ctx, c.build(tokens)).Error(); err != nil {
-		return fmt.Errorf("%s on %s: %w", tokens[0], c.address, err)
+		return c.failure(tokens, err)
 	}
 	return nil
 }
