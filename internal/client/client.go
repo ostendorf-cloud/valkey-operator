@@ -96,14 +96,15 @@ func New(opts Options) (*Client, error) {
 //
 // The server name is set here rather than left to the TLS library, which derives it from the dial
 // address only while the field is empty. Stating it keeps the certificate check pinned to the host
-// the reconciler addressed, and a test can read it. Verification itself is never switched off: no
-// code in this package sets InsecureSkipVerify, and a test pins that a config built here rejects a
-// server certificate the given CA did not sign.
+// the reconciler addressed, and a test can read it. Verification itself is never switched off: the
+// copy always has InsecureSkipVerify cleared, whatever the caller set, and a test pins that a
+// config built here rejects a server certificate the given CA did not sign.
 func verifyingTLS(host string, conf *tls.Config) *tls.Config {
 	if conf == nil {
 		return nil
 	}
 	out := conf.Clone()
+	out.InsecureSkipVerify = false
 	if out.ServerName == "" {
 		out.ServerName = host
 	}

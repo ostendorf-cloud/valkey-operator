@@ -168,6 +168,19 @@ func TestVerifyingTLSRaisesAnOldMinimumVersion(t *testing.T) {
 // minimum does not read the deliberate input as a mistake.
 func oldVersion() uint16 { return tls.VersionTLS10 }
 
+func TestVerifyingTLSClearsASkipVerifyTheCallerSet(t *testing.T) {
+	given := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // the input under test, the code must clear it
+
+	got := verifyingTLS("cache-0.data.svc", given)
+
+	if got.InsecureSkipVerify {
+		t.Error("InsecureSkipVerify is set on the dial config")
+	}
+	if !given.InsecureSkipVerify {
+		t.Error("verifyingTLS() changed the caller's config")
+	}
+}
+
 func TestVerifyingTLSLeavesAPlainMemberPlain(t *testing.T) {
 	if got := verifyingTLS("cache-0.data.svc", nil); got != nil {
 		t.Errorf("verifyingTLS(nil) = %v, want nil", got)
@@ -194,6 +207,27 @@ func TestNewRefusesAServerCertificateTheCADidNotSign(t *testing.T) {
 	}
 	if serverErr := <-handshake; serverErr == nil {
 		t.Error("the server handshake completed, the client accepted an untrusted certificate")
+	}
+}
+
+func TestNewRefusesAnUntrustedCertificateDespiteASkipVerifyRequest(t *testing.T) {
+	trusted := newTestCA(t)
+	stranger := newTestCA(t)
+	port, handshake := serveTLS(t, stranger.serverCert(t, nil, []net.IP{net.ParseIP("127.0.0.1")}))
+
+	_, err := New(Options{
+		Host:    "127.0.0.1",
+		Port:    port,
+		TLS:     &tls.Config{RootCAs: trusted.pool, InsecureSkipVerify: true}, //nolint:gosec // the input under test
+		Timeout: 2 * time.Second,
+	})
+
+	var unknown x509.UnknownAuthorityError
+	if !errors.As(err, &unknown) {
+		t.Errorf("New() error = %v, want an unknown authority error", err)
+	}
+	if serverErr := <-handshake; serverErr == nil {
+		t.Error("the server handshake completed, a caller supplied skip verify was honoured")
 	}
 }
 
