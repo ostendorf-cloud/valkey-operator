@@ -153,53 +153,7 @@ type Settings struct {
 func Render(s Settings) string {
 	var b strings.Builder
 
-	b.WriteString("# Managed by valkey-operator. Changes are overwritten on the next reconcile.\n")
-	b.WriteString("# Add directives through spec.config instead.\n\n")
-
-	// Listening. The plain port is closed only when client certificates are mandatory, so
-	// turning on TLS alone does not break existing clients.
-	if s.TLS && s.TLSAuthClients {
-		b.WriteString("port 0\n")
-	} else {
-		writeInt(&b, "port", PortClient)
-	}
-	if s.TLS {
-		writeInt(&b, "tls-port", PortClientTLS)
-		writeString(&b, "tls-cert-file", TLSDir+"/tls.crt")
-		writeString(&b, "tls-key-file", TLSDir+"/tls.key")
-		writeString(&b, "tls-ca-cert-file", TLSDir+"/ca.crt")
-		writeString(&b, "tls-auth-clients", boolWord(s.TLSAuthClients, "yes", "no"))
-		if s.Topology == TopologyCluster {
-			writeString(&b, "tls-cluster", "yes")
-		}
-		writeString(&b, "tls-replication", "yes")
-	}
-
-	// Every interface: a member is reached through its pod IP, and the pod IP is not known when
-	// the configuration is rendered. Network policy is the boundary here, not a bind address.
-	writeString(&b, "bind", "* -::*")
-	writeString(&b, "protected-mode", "no")
-
-	// Storage. The directory is the same whether or not the volume is persistent.
-	writeString(&b, "dir", DataDir)
-	writeString(&b, "dbfilename", "dump.rdb")
-
-	if len(s.SnapshotRules) == 0 {
-		b.WriteString("save \"\"\n")
-	} else {
-		for _, rule := range s.SnapshotRules {
-			writeString(&b, "save", rule)
-		}
-	}
-
-	writeString(&b, "appendonly", boolWord(s.AppendOnly, "yes", "no"))
-	if s.AppendOnly {
-		fsync := s.AppendFsync
-		if fsync == "" {
-			fsync = "everysec"
-		}
-		writeString(&b, "appendfsync", fsync)
-	}
+	writeHead(&b, s)
 
 	if s.Password != "" {
 		writeString(&b, "requirepass", s.Password)
@@ -208,18 +162,88 @@ func Render(s Settings) string {
 		writeString(&b, "primaryauth", s.Password)
 	}
 
+	writeTail(&b, s)
+
+	return b.String()
+}
+
+// RenderShape produces the same configuration as Render without the authentication directives,
+// whatever Settings.Password holds. Its code path never reads the password, so what it returns can
+// be compared or fingerprinted without the credential being part of it.
+func RenderShape(s Settings) string {
+	var b strings.Builder
+
+	writeHead(&b, s)
+	writeTail(&b, s)
+
+	return b.String()
+}
+
+// writeHead writes the configuration up to the place where the authentication directives go.
+func writeHead(b *strings.Builder, s Settings) {
+	b.WriteString("# Managed by valkey-operator. Changes are overwritten on the next reconcile.\n")
+	b.WriteString("# Add directives through spec.config instead.\n\n")
+
+	// Listening. The plain port is closed only when client certificates are mandatory, so
+	// turning on TLS alone does not break existing clients.
+	if s.TLS && s.TLSAuthClients {
+		b.WriteString("port 0\n")
+	} else {
+		writeInt(b, "port", PortClient)
+	}
+	if s.TLS {
+		writeInt(b, "tls-port", PortClientTLS)
+		writeString(b, "tls-cert-file", TLSDir+"/tls.crt")
+		writeString(b, "tls-key-file", TLSDir+"/tls.key")
+		writeString(b, "tls-ca-cert-file", TLSDir+"/ca.crt")
+		writeString(b, "tls-auth-clients", boolWord(s.TLSAuthClients, "yes", "no"))
+		if s.Topology == TopologyCluster {
+			writeString(b, "tls-cluster", "yes")
+		}
+		writeString(b, "tls-replication", "yes")
+	}
+
+	// Every interface: a member is reached through its pod IP, and the pod IP is not known when
+	// the configuration is rendered. Network policy is the boundary here, not a bind address.
+	writeString(b, "bind", "* -::*")
+	writeString(b, "protected-mode", "no")
+
+	// Storage. The directory is the same whether or not the volume is persistent.
+	writeString(b, "dir", DataDir)
+	writeString(b, "dbfilename", "dump.rdb")
+
+	if len(s.SnapshotRules) == 0 {
+		b.WriteString("save \"\"\n")
+	} else {
+		for _, rule := range s.SnapshotRules {
+			writeString(b, "save", rule)
+		}
+	}
+
+	writeString(b, "appendonly", boolWord(s.AppendOnly, "yes", "no"))
+	if s.AppendOnly {
+		fsync := s.AppendFsync
+		if fsync == "" {
+			fsync = "everysec"
+		}
+		writeString(b, "appendfsync", fsync)
+	}
+}
+
+// writeTail writes the configuration after the place where the authentication directives go.
+func writeTail(b *strings.Builder, s Settings) {
 	if s.MaxMemory > 0 {
-		writeInt64(&b, "maxmemory", s.MaxMemory)
+		writeInt64(b, "maxmemory", s.MaxMemory)
 		policy := s.MaxMemoryPolicy
 		if policy == "" {
 			policy = "noeviction"
 		}
-		writeString(&b, "maxmemory-policy", policy)
+		writeString(b, "maxmemory-policy", policy)
 	}
 
 	if s.Topology == TopologyCluster {
-		writeString(&b, "cluster-enabled", "yes")
-		writeString(&b, "cluster-config-file", DataDir+"/nodes.conf")
+		writeString(b, "cluster-enabled", "yes")
+		writeString(b, "cluster-config-file", DataDir+"/nodes.conf")
 	}
 
 	// Last, deliberately: Valkey lets a later occurrence of a directive win, so an override of a
@@ -233,11 +257,9 @@ func Render(s Settings) string {
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			writeString(&b, key, s.Overrides[key])
+			writeString(b, key, s.Overrides[key])
 		}
 	}
-
-	return b.String()
 }
 
 func writeString(b *strings.Builder, key, value string) {

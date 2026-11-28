@@ -5,6 +5,10 @@ version: "3"
 # The shared task reads MODE from here, so a local run and CI both fail on a long file.
 vars:
   MODE: fail
+  # The envtest control plane binaries the controller tests run against. Bumped deliberately, in
+  # step with the client-go and apimachinery versions in go.mod. suite_test.go carries the same
+  # number for a run outside task.
+  ENVTEST_K8S_VERSION: 1.36.2
 
 includes:
   shared:
@@ -100,6 +104,9 @@ tasks:
 
   test:go:
     desc: Go test with the race detector
+    env:
+      KUBEBUILDER_ASSETS:
+        sh: setup-envtest use {{.ENVTEST_K8S_VERSION}} -p path
     cmds:
       - go test -race -count=1 ./...
 

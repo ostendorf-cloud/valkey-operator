@@ -1,0 +1,21 @@
+apiVersion: valkey.ostendorf.cloud/v1alpha1
+kind: ValkeySentinel
+metadata:
+  labels:
+    app.kubernetes.io/name: valkey-operator
+  name: valkeysentinel-sample
+spec:
+  version: "9.1"
+  replicas: 3
+  sentinel:
+    replicas: 3
+    quorum: 2
+  persistence:
+    enabled: true
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

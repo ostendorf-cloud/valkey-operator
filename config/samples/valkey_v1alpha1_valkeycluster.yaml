@@ -1,0 +1,20 @@
+apiVersion: valkey.ostendorf.cloud/v1alpha1
+kind: ValkeyCluster
+metadata:
+  labels:
+    app.kubernetes.io/name: valkey-operator
+  name: valkeycluster-sample
+spec:
+  version: "9.1"
+  shards: 3
+  replicasPerShard: 1
+  reshardPolicy: Automatic
+  persistence:
+    enabled: true
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      memory: 4Gi
