@@ -169,6 +169,33 @@ func TestRenderAuth(t *testing.T) {
 	}
 }
 
+func TestRenderShapeIsTheConfigurationWithoutAuth(t *testing.T) {
+	s := Settings{
+		Topology:  TopologyCluster,
+		TLS:       true,
+		MaxMemory: 1024,
+		Overrides: map[string]string{"timeout": "300"},
+	}
+
+	shape := RenderShape(Settings{
+		Topology: s.Topology, TLS: s.TLS, MaxMemory: s.MaxMemory, Overrides: s.Overrides,
+		Password: "hunter2",
+	})
+	if strings.Contains(shape, "hunter2") {
+		t.Errorf("RenderShape() carries the password:\n%s", shape)
+	}
+	if want := Render(s); shape != want {
+		t.Errorf("RenderShape() differs from Render() without a password:\ngot:\n%s\nwant:\n%s", shape, want)
+	}
+
+	// With a password only the two auth lines are added, in the same place as before.
+	s.Password = "hunter2"
+	withAuth := strings.ReplaceAll(Render(s), "requirepass hunter2\nprimaryauth hunter2\n", "")
+	if withAuth != shape {
+		t.Errorf("Render() with a password differs from the shape by more than the auth lines:\n%s", withAuth)
+	}
+}
+
 func TestRenderTLS(t *testing.T) {
 	tests := []struct {
 		name        string

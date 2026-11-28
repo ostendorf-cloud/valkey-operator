@@ -93,7 +93,7 @@ func validateSpec(spec valkeyv1alpha1.ValkeyCommonSpec) error {
 // from the version of the Secret they came from, see changeTrigger.
 func renderMemberConfig(in instance, creds credentials) (string, string) {
 	settings := memberSettings(in)
-	shape := valkey.Render(settings)
+	shape := valkey.RenderShape(settings)
 
 	settings.Password = creds.Password
 	return valkey.Render(settings), changeTrigger(shape, creds.SecretName, creds.Version)
