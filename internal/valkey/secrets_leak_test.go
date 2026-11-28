@@ -244,6 +244,126 @@ func TestACLRulesStayOutOfEveryObject(t *testing.T) {
 	}
 }
 
+// packageLevel names the references found outside any function: a package level var, const or
+// type declaration.
+const packageLevel = "package level"
+
+// configMapReferences lists every place in a file that names a ConfigMap, as "file:declaration".
+// It records each SelectorExpr called ConfigMap wherever it sits: a composite literal, new(),
+// a var or parameter type, a return type, a package level var, or an apply configuration call
+// such as corev1ac.ConfigMap(name, namespace). ConfigMapVolumeSource and the other longer names
+// are different identifiers and stay out. A declaration appears once however often it names one.
+func configMapReferences(fileName string, file *ast.File) []string {
+	seen := map[string]bool{}
+
+	for _, decl := range file.Decls {
+		owner := packageLevel
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			owner = fn.Name.Name
+		}
+
+		ast.Inspect(decl, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "ConfigMap" {
+				seen[fileName+":"+owner] = true
+			}
+			return true
+		})
+	}
+
+	found := make([]string, 0, len(seen))
+	for reference := range seen {
+		found = append(found, reference)
+	}
+	sort.Strings(found)
+
+	return found
+}
+
+func TestConfigMapReferencesSeesEveryShape(t *testing.T) {
+	// The check below is only as good as this scan. Each source here is one way a second
+	// ConfigMap builder can be written, and the scan has to see all of them.
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "composite literal in a function",
+			src:  "func build() any { return corev1.ConfigMap{} }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "address of a composite literal",
+			src:  "func build() any { return &corev1.ConfigMap{} }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "new",
+			src:  "func build() any { return new(corev1.ConfigMap) }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "var declaration in a function",
+			src:  "func build() any { var cm corev1.ConfigMap; return cm }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "return type",
+			src:  "func build() *corev1.ConfigMap { return nil }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "package level var",
+			src:  "var shared = corev1.ConfigMap{}",
+			want: []string{"x.go:" + packageLevel},
+		},
+		{
+			name: "apply configuration call",
+			src:  "func build() any { return corev1ac.ConfigMap(\"a\", \"b\") }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "method",
+			src:  "func (o options) build() any { return new(corev1.ConfigMap) }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "two shapes in one function count once",
+			src:  "func build() *corev1.ConfigMap { return new(corev1.ConfigMap) }",
+			want: []string{"x.go:build"},
+		},
+		{
+			name: "two functions",
+			src:  "func a() any { return new(corev1.ConfigMap) }\nfunc b() any { return new(corev1.ConfigMap) }",
+			want: []string{"x.go:a", "x.go:b"},
+		},
+		{
+			name: "volume source is not a ConfigMap",
+			src:  "func build() any { return corev1.ConfigMapVolumeSource{} }",
+			want: []string{},
+		},
+		{
+			name: "no ConfigMap",
+			src:  "func build() any { return corev1.Secret{} }",
+			want: []string{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file, err := parser.ParseFile(token.NewFileSet(), "x.go", "package valkey\n\n"+tt.src+"\n", parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+
+			got := configMapReferences("x.go", file)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("configMapReferences() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestOnlyTheScriptsConfigMapIsBuilt(t *testing.T) {
 	// A new ConfigMap builder is a new place a credential can leak. This fails when one appears,
 	// so its author has to add it to the checks above instead of shipping it unchecked.
@@ -253,7 +373,7 @@ func TestOnlyTheScriptsConfigMapIsBuilt(t *testing.T) {
 		t.Fatalf("read package directory: %v", err)
 	}
 
-	var builders []string
+	var references []string
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -265,28 +385,11 @@ func TestOnlyTheScriptsConfigMapIsBuilt(t *testing.T) {
 			t.Fatalf("parse %s: %v", name, err)
 		}
 
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
-			}
-			ast.Inspect(fn, func(n ast.Node) bool {
-				lit, ok := n.(*ast.CompositeLit)
-				if !ok {
-					return true
-				}
-				sel, ok := lit.Type.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "ConfigMap" {
-					return true
-				}
-				builders = append(builders, name+":"+fn.Name.Name)
-				return true
-			})
-		}
+		references = append(references, configMapReferences(name, file)...)
 	}
 
 	want := []string{"backup.go:ScriptsConfigMap"}
-	if !slices.Equal(builders, want) {
-		t.Errorf("ConfigMap builders = %v, want %v: cover the new one in secrets_leak_test.go", builders, want)
+	if !slices.Equal(references, want) {
+		t.Errorf("ConfigMap references = %v, want %v: cover the new one in secrets_leak_test.go", references, want)
 	}
 }
