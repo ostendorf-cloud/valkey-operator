@@ -8,7 +8,7 @@ require (
 	github.com/valkey-io/valkey-go v1.0.80
 	k8s.io/api v0.37.3
 	k8s.io/apimachinery v0.37.3
-	k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3
+	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
 )
 
 require (
