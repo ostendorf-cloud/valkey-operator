@@ -15,7 +15,7 @@ yamllint = "1"
 gitleaks = "8"
 # internal/valkey/scripts holds the backup and restore scripts, so the shell gets a linter
 # and a formatter, both pinned.
-shellcheck = "0.11"
+shellcheck = "0.12.0"
 shfmt = "3"
 # addlicense has no short name in the mise registry. It is the one entry here
 # that needs the explicit aqua backend prefix to resolve.
