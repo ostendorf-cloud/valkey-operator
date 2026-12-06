@@ -850,7 +850,7 @@ func TestReclaimLeavesSlotsAloneUnlessItIsAScaleIn(t *testing.T) {
 			_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: tt.shards, ReplicasPerShard: 1})
 			view := readCluster(context.Background(), f.dialer(), in, credentials{}, tt.shards, 2)
 
-			reclaimed, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, tt.shards)
+			reclaimed, _, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, tt.shards)
 			if err != nil || reclaimed {
 				t.Fatalf("reclaimLostSlots() = %v, %v, want false and no error", reclaimed, err)
 			}
@@ -886,9 +886,12 @@ func TestReclaimLostSlots(t *testing.T) {
 	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 3, ReplicasPerShard: 1})
 	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 3, 2)
 
-	reclaimed, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
+	reclaimed, waiting, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
 	if err != nil {
 		t.Fatalf("reclaimLostSlots() unexpected error: %v", err)
+	}
+	if len(waiting) != 0 {
+		t.Errorf("waiting = %v, want none once fail is confirmed", waiting)
 	}
 	if !reclaimed {
 		t.Fatal("reclaimLostSlots() = false, want the slots of the removed shard assigned")
@@ -928,12 +931,61 @@ func TestReclaimLostSlotsLeavesAWholeClusterAlone(t *testing.T) {
 	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 3, ReplicasPerShard: 1})
 	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 3, 2)
 
-	reclaimed, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
+	reclaimed, _, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
 	if err != nil || reclaimed {
 		t.Fatalf("reclaimLostSlots() = %v, %v, want false and no error", reclaimed, err)
 	}
 	if len(f.SlotsAdded) != 0 || len(f.Forgotten) != 0 {
 		t.Errorf("added %v, forgotten %v, want nothing", f.SlotsAdded, f.Forgotten)
+	}
+}
+
+// With six shards and three of them gone, a scale in to three leaves the removed primaries
+// suspected and never failed: the three that remain are below the majority of six that sets fail.
+func TestReclaimWaitsForFailAfterLosingTheMajority(t *testing.T) {
+	t.Parallel()
+
+	f := newFakeCluster()
+	members := buildCluster(t, f, clusterShape{shards: 6, perShard: 2, slotShards: 6, met: true, attached: true})
+	for _, shard := range []int32{3, 4, 5} {
+		removeShard(f, members, shard, false)
+	}
+
+	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 3, ReplicasPerShard: 1})
+	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 3, 2)
+
+	reclaimed, waiting, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
+	if err != nil || reclaimed {
+		t.Fatalf("reclaimLostSlots() = %v, %v, want false and no error", reclaimed, err)
+	}
+	if len(f.SlotsAdded) != 0 || len(f.Forgotten) != 0 {
+		t.Errorf("added %v, forgotten %v, want nothing", f.SlotsAdded, f.Forgotten)
+	}
+
+	want := []string{
+		nodeID(3, 0), nodeID(3, 1), nodeID(4, 0), nodeID(4, 1), nodeID(5, 0), nodeID(5, 1),
+	}
+	if !slices.Equal(waiting, want) {
+		t.Fatalf("waiting = %v, want %v", waiting, want)
+	}
+
+	err = slotsIncompleteError(valkey.TotalSlots/2, waiting)
+	if !errors.Is(err, errSlotsIncomplete) {
+		t.Errorf("error = %v, want errSlotsIncomplete", err)
+	}
+	wantMessage := "slots not served: 8192 of 16384 slots served, waiting for fail on " +
+		"node-3-0, node-3-1, node-4-0, node-4-1, node-5-0, node-5-1"
+	if err.Error() != wantMessage {
+		t.Errorf("message = %q, want %q", err.Error(), wantMessage)
+	}
+}
+
+func TestSlotsIncompleteErrorWithoutAWait(t *testing.T) {
+	t.Parallel()
+
+	err := slotsIncompleteError(100, nil)
+	if want := "slots not served: 100 of 16384 slots served"; err.Error() != want {
+		t.Errorf("message = %q, want %q", err.Error(), want)
 	}
 }
 

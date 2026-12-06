@@ -231,10 +231,12 @@ func (r *ValkeyClusterReconciler) converge(
 		return converging, fmt.Errorf("%w: %v", errUnreachable, view.Unreachable)
 	}
 
+	var awaitingFail []string
 	if spec.AllowDataLossOnScaleIn && sets == spec.Shards {
 		// A shard removed with data loss accepted leaves its slots assigned to nodes that no pod
 		// answers for. Without this the cluster never serves all slots again.
-		reclaimed, err := reclaimLostSlots(ctx, r.Dialer, in, creds, view, spec.Shards)
+		var reclaimed bool
+		reclaimed, awaitingFail, err = reclaimLostSlots(ctx, r.Dialer, in, creds, view, spec.Shards)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -293,7 +295,7 @@ func (r *ValkeyClusterReconciler) converge(
 	}
 
 	if served := covered(view.owners()); served != valkey.TotalSlots {
-		return converging, fmt.Errorf("%w: %d of %d slots served", errSlotsIncomplete, served, valkey.TotalSlots)
+		return converging, slotsIncompleteError(served, awaitingFail)
 	}
 	if !view.state().OK {
 		setReady(&status.Conditions, generation, false, ReasonProgressing,
