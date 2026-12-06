@@ -590,24 +590,40 @@ func forgetNodes(
 // A cluster that serves no slot at all is a new one, which claimSlots forms. The caller makes sure
 // every member answered. Unserved slots are read from what the members claim, so a pass that
 // stopped halfway resumes with the slots that are still open.
+//
+// The wait for fail can last for good. markNodeAsFailingIfNeeded() in src/cluster_legacy.c needs
+// failure reports from a majority, needed_quorum = size/2 + 1, and clusterUpdateState() counts in
+// size every primary that owns slots, whatever its flags, see clusterNodeIsVotingPrimary(). So a
+// scale in that leaves fewer than a majority of the slot owning primaries reachable never gets fail
+// on the removed nodes. The second result names the departed nodes still waiting for fail, sorted,
+// so the caller can say what the pass waits for. Nothing is reclaimed without a confirmed fail.
 func reclaimLostSlots(
 	ctx context.Context, dial dialer, in instance, creds credentials, view clusterView, shards int32,
-) (bool, error) {
+) (bool, []string, error) {
 	owner := view.owners()
 	if served := covered(owner); served == 0 || served == valkey.TotalSlots {
-		return false, nil
+		return false, nil, nil
 	}
 
 	departed := departedNodes(view)
-	var lost []string
+	var lost, waiting []string
 	for _, node := range departed {
-		if !node.Failed || view.followed(node.ID) {
-			return false, nil
+		if !node.Failed {
+			waiting = append(waiting, node.ID)
 		}
 		lost = append(lost, node.ID)
 	}
+	if len(waiting) > 0 {
+		slices.Sort(waiting)
+		return false, waiting, nil
+	}
+	for _, id := range lost {
+		if view.followed(id) {
+			return false, nil, nil
+		}
+	}
 	if len(departed) > 0 && view.slotOwners() <= int(shards) {
-		return false, nil
+		return false, nil, nil
 	}
 
 	// A node that just left has no failure flag yet, so departedNodes does not list it and the
@@ -621,15 +637,15 @@ func reclaimLostSlots(
 	// cluster is left split on who serves the slot.
 	runs := unservedRuns(owner)
 	if view.assignedOutside(runs, lost) {
-		return false, nil
+		return false, nil, nil
 	}
 	if err := forgetNodes(ctx, dial, in, creds, view, lost); err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	ranges, err := valkey.SlotRanges(shards)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", errInvalidSpec, err)
+		return false, nil, fmt.Errorf("%w: %w", errInvalidSpec, err)
 	}
 
 	reclaimed := false
@@ -641,23 +657,34 @@ func reclaimLostSlots(
 			}
 			leader, ok := view.leader(int32(index))
 			if !ok {
-				return reclaimed, fmt.Errorf("%w: shard %d has no primary to take slots %d-%d",
+				return reclaimed, nil, fmt.Errorf("%w: shard %d has no primary to take slots %d-%d",
 					errUnreachable, index, piece.From, piece.To)
 			}
 
 			conn, err := dialClusterMember(dial, in, creds, leader.Pod)
 			if err != nil {
-				return reclaimed, err
+				return reclaimed, nil, err
 			}
 			err = conn.ClusterAddSlots(ctx, piece)
 			conn.Close()
 			if err != nil {
-				return reclaimed, fmt.Errorf("reassign slots %d-%d to %s: %w", piece.From, piece.To, leader.Pod, err)
+				return reclaimed, nil, fmt.Errorf("reassign slots %d-%d to %s: %w", piece.From, piece.To, leader.Pod, err)
 			}
 			reclaimed = true
 		}
 	}
-	return reclaimed, nil
+	return reclaimed, nil, nil
+}
+
+// slotsIncompleteError is the error of a pass that ends with slots nobody serves. When the pass
+// waits for fail on departed nodes it names them, in the order given, so the message stays the same
+// from one pass to the next.
+func slotsIncompleteError(served int32, waiting []string) error {
+	if len(waiting) == 0 {
+		return fmt.Errorf("%w: %d of %d slots served", errSlotsIncomplete, served, valkey.TotalSlots)
+	}
+	return fmt.Errorf("%w: %d of %d slots served, waiting for fail on %s",
+		errSlotsIncomplete, served, valkey.TotalSlots, strings.Join(waiting, ", "))
 }
 
 // unservedRuns are the runs of slots no member serves.

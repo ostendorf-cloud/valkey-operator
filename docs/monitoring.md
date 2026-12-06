@@ -79,7 +79,7 @@ The operator reads the members and not the status to decide what to do.
 | `MembersUnreachable` | All | A member did not answer. Check the pod, its network policy and its TLS settings. |
 | `SplitPrimary` | Standalone, sentinel | Two members hold data and claim the primary role. The operator reports it and changes nothing. A person decides which member keeps its data. |
 | `SentinelDisagrees` | Sentinel | A handover cannot happen safely. The sentinels watch another member than the rollout targets, or too few are up. |
-| `SlotsIncomplete` | Cluster | The cluster has slots that nobody serves. The operator does not claim them, because their keys may still exist on a member that is gone. |
+| `SlotsIncomplete` | Cluster | The cluster has slots that nobody serves. The operator does not claim them, because their keys may still exist on a member that is gone. After a scale in with `allowDataLossOnScaleIn`, the message can end with `waiting for fail on` and node ids. Valkey sets `fail` only with a majority of the slot owning primaries, see [Scale in](quickstart-cluster.md#a-scale-in-that-loses-the-majority-of-primaries). |
 | `ReshardPending` | Cluster | A shard count change waits for approval under `reshardPolicy: Manual`. Set the annotation `valkey.ostendorf.cloud/approve-shards` to the new count. |
 | `ScaleInBlocked` | Cluster | A shard due for removal cannot drain its slots. `allowDataLossOnScaleIn: true` removes it and drops keys. |
 | `DowngradeRefused` | All instances | `spec.version` is older than a running member. Set a version that is not lower. |

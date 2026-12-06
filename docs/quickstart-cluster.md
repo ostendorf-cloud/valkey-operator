@@ -95,6 +95,83 @@ A shard whose slots cannot be drained is not removed.
 The reason is `ScaleInBlocked`.
 Setting `spec.allowDataLossOnScaleIn: true` permits the removal and drops keys.
 
+### A scale in that loses the majority of primaries
+
+Valkey marks a node `fail` only when a majority of the primaries that own slots report it.
+The majority is `size / 2 + 1`.
+Primaries that are gone still count in `size`.
+A scale in that removes more than half of the primaries leaves too few voters to reach it.
+Six shards scaled in to three is an example.
+
+The removed nodes then stay `fail?` and never turn `fail`.
+The operator reclaims their slots only after a confirmed `fail`, so it waits.
+The `Ready` reason is `SlotsIncomplete`.
+The message ends with `waiting for fail on` and the ids of those nodes.
+No keys are at risk while it waits.
+The slots stay unserved.
+
+#### Avoid it
+
+Keep a majority of the slot owning primaries reachable while the removed ones go.
+That means removing fewer than half of the shards in one change.
+
+#### Cheaper option
+
+Bring the removed primaries back so they vote again.
+`fail` can then be confirmed, or the nodes answer and keep their slots.
+No keys are lost.
+This is not a documented Valkey repair.
+It follows from the rule above.
+
+#### Manual repair
+
+The repair discards data.
+The removed primaries held the keys of the unserved slots.
+Those keys are lost.
+The operator does not run this repair.
+The owner of the data decides.
+
+The steps:
+
+1. Forget every removed node on every remaining member.
+   Run it on all members within the 60 second ban, so gossip does not bring a node back.
+2. Assign the freed slots to a remaining primary.
+
+```sh
+# For each removed node id and each remaining member.
+valkey-cli -h <member> -p <port> CLUSTER FORGET <removed-node-id>
+
+# On one remaining primary, for each unserved slot or range.
+valkey-cli -h <primary> -p <port> CLUSTER ADDSLOTS <slot> [<slot> ...]
+valkey-cli -h <primary> -p <port> CLUSTER ADDSLOTSRANGE <start-slot> <end-slot> [<start-slot> <end-slot> ...]
+```
+
+Add the TLS and authentication options your instance needs to every call.
+`CLUSTER NODES` on a remaining member lists the removed node ids and the unserved slots.
+
+Verified by reading Valkey 9.2.1, `src/cluster_legacy.c`:
+
+- `CLUSTER FORGET` has no check for a failure flag.
+  It refuses only the node itself and the own primary.
+- `clusterDelNode()` unassigns every slot the forgotten node owned.
+- `CLUSTER ADDSLOTS` refuses a slot that is still assigned, so it works only after the forget.
+- `CLUSTER ADDSLOTS` and `CLUSTER ADDSLOTSRANGE` assign the slots to the member that receives the call.
+  `ADDSLOTSRANGE` takes pairs of a start and an end slot.
+- `clusterUpdateState()` rebuilds `size` from the nodes table, so a forgotten primary no longer counts.
+
+Not tested end to end:
+
+- No test ran on a live cluster.
+- How the other members accept the new slot owner is not verified.
+- Whether the config epochs settle is not verified.
+- Whether forgetting on every member within the ban keeps gossip from adding the node back is not verified.
+- `valkey-cli --cluster fix` for this case is not verified.
+- Other Valkey versions than 9.2.1 are not verified.
+
+Sources: `markNodeAsFailingIfNeeded()`, `clusterUpdateState()` and `clusterDelNode()` in
+`src/cluster_legacy.c` of Valkey, and the cluster specification at
+<https://valkey.io/topics/cluster-spec/>.
+
 ## Next steps
 
 - [Upgrades and failover](upgrades-and-failover.md)
