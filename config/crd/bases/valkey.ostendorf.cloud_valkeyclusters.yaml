@@ -116,7 +116,9 @@ spec:
                     default: 7
                     description: |-
                       retain is how many snapshots are kept. Older ones are deleted after a successful run, never
-                      before, so a failing backup cannot prune the last good snapshot.
+                      before, so a failing backup cannot prune the last good snapshot. Only timestamped snapshots
+                      directly under the schedule's own prefix count and are pruned. Named snapshots, shard
+                      sub prefixes and foreign objects are left alone.
                     format: int32
                     minimum: 1
                     type: integer
@@ -143,12 +145,14 @@ spec:
                         type: object
                         x-kubernetes-map-type: atomic
                       endpoint:
-                        description: endpoint for an S3 compatible service. Empty
-                          targets AWS S3.
+                        description: |-
+                          endpoint for an S3 compatible service. Empty targets AWS S3. A backup requires https://,
+                          because a snapshot holds the whole dataset.
                         type: string
                       prefix:
-                        description: prefix placed in front of every object key, so
-                          one bucket can hold several instances.
+                        description: |-
+                          prefix placed in front of every object key, so one bucket can hold several instances.
+                          A backup requires one, because retention prunes under it.
                         type: string
                       region:
                         description: |-
@@ -173,6 +177,14 @@ spec:
                 x-kubernetes-validations:
                 - message: s3 is required when backups are enabled
                   rule: '!self.enabled || has(self.s3)'
+                - message: s3.prefix is required when backups are enabled, retention
+                    prunes under it
+                  rule: '!self.enabled || !has(self.s3) || (has(self.s3.prefix) &&
+                    self.s3.prefix != '''')'
+                - message: s3.endpoint must use https://, snapshots must not travel
+                    in clear
+                  rule: '!has(self.s3) || !has(self.s3.endpoint) || self.s3.endpoint
+                    == '''' || self.s3.endpoint.startsWith(''https://'')'
               config:
                 additionalProperties:
                   type: string
@@ -726,12 +738,14 @@ spec:
                         type: object
                         x-kubernetes-map-type: atomic
                       endpoint:
-                        description: endpoint for an S3 compatible service. Empty
-                          targets AWS S3.
+                        description: |-
+                          endpoint for an S3 compatible service. Empty targets AWS S3. A backup requires https://,
+                          because a snapshot holds the whole dataset.
                         type: string
                       prefix:
-                        description: prefix placed in front of every object key, so
-                          one bucket can hold several instances.
+                        description: |-
+                          prefix placed in front of every object key, so one bucket can hold several instances.
+                          A backup requires one, because retention prunes under it.
                         type: string
                       region:
                         description: |-

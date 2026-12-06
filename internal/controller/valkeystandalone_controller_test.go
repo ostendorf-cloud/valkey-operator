@@ -761,6 +761,7 @@ var _ = Describe("ValkeyStandalone controller", func() {
 				Retain:   7,
 				S3: &valkeyv1alpha1.S3Spec{
 					Bucket:               "backups",
+					Prefix:               "valkey/" + name,
 					CredentialsSecretRef: corev1.LocalObjectReference{Name: "s3-creds"},
 				},
 			}
