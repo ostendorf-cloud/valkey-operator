@@ -53,11 +53,14 @@ func ClusterBusPort(clientPort int) int { return clientPort + clusterBusOffset }
 // Checked against src/cluster_legacy.c: defaultClientPort() returns tls_port under tls-cluster and
 // clusterInitLast listens on cluster_port when set, else defaultClientPort() + CLUSTER_PORT_INCR.
 // The configuration sets no cluster-port, so the bus is 16380 with TLS and 16379 without.
-func MemberBusPort(tls bool) int {
+//
+// It returns an int32, the type of a container and a Service port, from constants so the
+// conversion is checked at compile time.
+func MemberBusPort(tls bool) int32 {
 	if tls {
-		return ClusterBusPort(PortClientTLS)
+		return PortClientTLS + clusterBusOffset
 	}
-	return ClusterBusPort(PortClient)
+	return PortClusterBus
 }
 
 // reservedDirectives are the valkey.conf keys the operator derives from the spec. Letting a user
