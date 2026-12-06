@@ -286,7 +286,8 @@ func (o BackupOptions) dumpContainer() corev1.Container {
 		args = append(args, "--tls")
 		// A Secret from a public CA carries no ca.crt. The builder has no client to look, so the
 		// container checks at start: with the file it pins that CA, without it valkey-cli
-		// verifies against the system store, which it uses when no --cacert is given.
+		// verifies against the system store. libvalkey (src/tls.c) calls
+		// SSL_CTX_set_default_verify_paths when neither a CA file nor a CA directory is set.
 		command = []string{"sh", "-c", dumpTLSScript, "valkey-cli"}
 		if o.RequireClientCerts {
 			args = append(args, "--cert", TLSDir+"/tls.crt", "--key", TLSDir+"/tls.key")

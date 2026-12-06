@@ -180,11 +180,11 @@ spec:
                 - message: s3.prefix is required when backups are enabled, retention
                     prunes under it
                   rule: '!self.enabled || !has(self.s3) || (has(self.s3.prefix) &&
-                    self.s3.prefix != '''')'
+                    size(self.s3.prefix) > 0)'
                 - message: s3.endpoint must use https://, snapshots must not travel
                     in clear
-                  rule: '!has(self.s3) || !has(self.s3.endpoint) || self.s3.endpoint
-                    == '''' || self.s3.endpoint.startsWith(''https://'')'
+                  rule: '!has(self.s3) || !has(self.s3.endpoint) || size(self.s3.endpoint)
+                    == 0 || self.s3.endpoint.startsWith(''https://'')'
               config:
                 additionalProperties:
                   type: string

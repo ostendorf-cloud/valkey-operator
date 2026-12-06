@@ -195,8 +195,8 @@ type S3Spec struct {
 // BackupSpec schedules snapshots to object storage. The operator runs BGSAVE on a replica where
 // one exists, so a backup does not stall writes on the primary.
 // +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.s3)",message="s3 is required when backups are enabled"
-// +kubebuilder:validation:XValidation:rule="!self.enabled || !has(self.s3) || (has(self.s3.prefix) && self.s3.prefix != '')",message="s3.prefix is required when backups are enabled, retention prunes under it"
-// +kubebuilder:validation:XValidation:rule="!has(self.s3) || !has(self.s3.endpoint) || self.s3.endpoint == '' || self.s3.endpoint.startsWith('https://')",message="s3.endpoint must use https://, snapshots must not travel in clear"
+// +kubebuilder:validation:XValidation:rule="!self.enabled || !has(self.s3) || (has(self.s3.prefix) && size(self.s3.prefix) > 0)",message="s3.prefix is required when backups are enabled, retention prunes under it"
+// +kubebuilder:validation:XValidation:rule="!has(self.s3) || !has(self.s3.endpoint) || size(self.s3.endpoint) == 0 || self.s3.endpoint.startsWith('https://')",message="s3.endpoint must use https://, snapshots must not travel in clear"
 type BackupSpec struct {
 	// enabled installs the backup CronJob.
 	// +optional
