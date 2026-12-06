@@ -3,7 +3,10 @@
 
 package valkey
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestNormaliseRole(t *testing.T) {
 	tests := map[string]Role{
@@ -277,6 +280,37 @@ func TestParseClusterNodes(t *testing.T) {
 	}
 	if len(replica.Slots) != 0 {
 		t.Errorf("a replica should serve no slots, got %+v", replica.Slots)
+	}
+}
+
+func TestParseClusterNodesOpenSlots(t *testing.T) {
+	// The CLUSTER NODES documentation: [slot->-target] for a migrating slot and [slot-<-source]
+	// for an importing one, on the myself line.
+	raw := `07c37df 10.1.0.1:6379@16379 myself,master - 0 1 1 connected 0-5460 [93->-67ed2db] [5470-<-292f8b3]
+67ed2db 10.1.0.2:6379@16379 master - 0 1 2 connected 5461-10922
+`
+
+	nodes, err := ParseClusterNodes(raw)
+	if err != nil {
+		t.Fatalf("ParseClusterNodes() unexpected error: %v", err)
+	}
+
+	want := []OpenSlot{
+		{Slot: 93, Peer: "67ed2db"},
+		{Slot: 5470, Peer: "292f8b3", Importing: true},
+	}
+	if !slices.Equal(nodes[0].Open, want) {
+		t.Errorf("Open = %+v, want %+v", nodes[0].Open, want)
+	}
+	if len(nodes[1].Open) != 0 {
+		t.Errorf("peer Open = %+v, want none", nodes[1].Open)
+	}
+
+	for _, bad := range []string{"[93]", "[x->-67ed2db]", "[93->-]"} {
+		line := "07c37df 10.1.0.1:6379@16379 myself,master - 0 1 1 connected 0-5460 " + bad + "\n"
+		if _, err := ParseClusterNodes(line); err == nil {
+			t.Errorf("ParseClusterNodes(%q) = nil, want an error", bad)
+		}
 	}
 }
 
