@@ -14,11 +14,34 @@ import (
 )
 
 // fakeUploadAWS stands in for the aws CLI. It logs every call. A listing answers with the keys in
-// FAKE_AWS_KEYS, tab separated, which is what "--output text" prints.
+// FAKE_AWS_KEYS, tab separated, which is what "--output text" prints. Like S3, it honours
+// --prefix and --delimiter: a key with the delimiter after the prefix is a common prefix and
+// not listed.
 const fakeUploadAWS = `#!/bin/sh
 echo "$*" >>"$FAKE_AWS_LOG"
 case "$*" in
-  *list-objects-v2*) printf '%s\n' "$FAKE_AWS_KEYS" ;;
+  *list-objects-v2*)
+    prefix=""
+    delimiter=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --prefix) prefix="$2" ;;
+        --delimiter) delimiter="$2" ;;
+      esac
+      shift
+    done
+    printf '%s\n' "$FAKE_AWS_KEYS" | tr '\t' '\n' | while read -r key; do
+      case "$key" in
+        "$prefix"*) rest="${key#"$prefix"}" ;;
+        *) continue ;;
+      esac
+      case "$rest" in
+        *"$delimiter"*) [ -z "$delimiter" ] || continue ;;
+      esac
+      printf '%s\t' "$key"
+    done
+    echo
+    ;;
 esac
 `
 

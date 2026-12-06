@@ -196,7 +196,7 @@ type S3Spec struct {
 // one exists, so a backup does not stall writes on the primary.
 // +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.s3)",message="s3 is required when backups are enabled"
 // +kubebuilder:validation:XValidation:rule="!self.enabled || !has(self.s3) || (has(self.s3.prefix) && size(self.s3.prefix) > 0)",message="s3.prefix is required when backups are enabled, retention prunes under it"
-// +kubebuilder:validation:XValidation:rule="!has(self.s3) || !has(self.s3.endpoint) || size(self.s3.endpoint) == 0 || self.s3.endpoint.startsWith('https://')",message="s3.endpoint must use https://, snapshots must not travel in clear"
+// +kubebuilder:validation:XValidation:rule="!has(self.s3) || !has(self.s3.endpoint) || size(self.s3.endpoint) == 0 || self.s3.endpoint.lowerAscii().startsWith('https://')",message="s3.endpoint must use https://, snapshots must not travel in clear"
 type BackupSpec struct {
 	// enabled installs the backup CronJob.
 	// +optional
@@ -356,7 +356,8 @@ type ValkeyCommonSpec struct {
 	Version string `json:"version"`
 
 	// image overrides the image the version would select. Set it for a mirror or a private
-	// registry, not to run a different version than spec.version claims.
+	// registry, not to run a different version than spec.version claims. The backup dump runs
+	// from this image and starts valkey-cli through /bin/sh, so the image must provide a shell.
 	// +optional
 	Image string `json:"image,omitempty"`
 
