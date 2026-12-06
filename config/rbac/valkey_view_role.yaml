@@ -1,0 +1,28 @@
+# Read access to the four kinds, aggregated into the built in view role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: valkey-view-role
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+  - apiGroups:
+      - valkey.ostendorf.cloud
+    resources:
+      - valkeystandalones
+      - valkeysentinels
+      - valkeyclusters
+      - valkeyusers
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - valkey.ostendorf.cloud
+    resources:
+      - valkeystandalones/status
+      - valkeysentinels/status
+      - valkeyclusters/status
+      - valkeyusers/status
+    verbs:
+      - get
