@@ -84,8 +84,9 @@ Clients that hold the old password stop working once a member restarts with the 
 Rotate the clients together with the Secret.
 The steps are in [authentication](authentication.md).
 
-The operator never rewrites a generated Secret.
-To rotate the password, set `spec.auth.secretRef` to a Secret that you manage.
+The operator never rewrites a generated Secret, and it reads it again on every pass.
+To rotate a generated password, edit the value in `<instance>-auth`.
+Or set `spec.auth.secretRef` to a Secret that you manage.
 
 ## Backups
 
