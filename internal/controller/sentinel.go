@@ -332,6 +332,11 @@ func failoverOn(ctx context.Context, conn admin, in instance, primary, podIP str
 			errSentinelDisagrees, sentinelAddress(view), primary)
 	}
 
+	// The forced form stays. SENTINEL FAILOVER <name> COORDINATED first ships in Valkey 9.0: the
+	// 9.0.0 src/sentinel.c has the SRI_COORD_FAILOVER flag, the 8.1.0 one has no coordinated
+	// handling, and valkey.io/topics/sentinel says "In Valkey 9.0 and later, this command accepts a
+	// COORDINATED option". The operator supports the 8 and 9 lines, so 8 members would reject it.
+	// Using it needs the client method and a version check on the sentinel image.
 	err = conn.SentinelFailover(ctx, group)
 	// Checked against valkey-io/valkey src/sentinel.c: SENTINEL FAILOVER answers
 	// "-INPROG Failover already in progress" when one is running. The pass before this one
