@@ -11,7 +11,7 @@ golangci-lint = "2.15.0"
 kube-controller-tools = "0.23.0"
 # Fetches the kube-apiserver and etcd binaries the controller tests run against. test:go points
 # KUBEBUILDER_ASSETS at its output, so envtest never downloads anything itself.
-setup-envtest = "0.25.2"
+setup-envtest = "0.25.3"
 actionlint = "1"
 markdownlint-cli2 = "0.24.2"
 yamllint = "1"
