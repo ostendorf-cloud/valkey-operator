@@ -6,6 +6,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -153,14 +154,14 @@ func (r *ValkeySentinelReconciler) reconcile(
 		return tlsPending(err, &status.Conditions, generation)
 	}
 
-	ready, err := r.observeTopology(ctx, instance, status, creds, in)
+	blocked, err := r.observeTopology(ctx, instance, status, creds, in)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if !ready {
+	if blocked != "" {
 		setReady(&status.Conditions, generation, false, ReasonWaitingForMembers,
-			fmt.Sprintf("%d of %d members and %d of %d sentinels ready",
-				status.ReadyReplicas+1, replicas, status.ReadySentinels, instance.Spec.Sentinel.Replicas))
+			fmt.Sprintf("%d of %d members and %d of %d sentinels ready, held back by: %s",
+				status.ReadyReplicas+1, replicas, status.ReadySentinels, instance.Spec.Sentinel.Replicas, blocked))
 		return ctrl.Result{RequeueAfter: requeueConverging}, nil
 	}
 
@@ -169,8 +170,9 @@ func (r *ValkeySentinelReconciler) reconcile(
 	return ctrl.Result{RequeueAfter: requeueSettled}, nil
 }
 
-// observeTopology reads the members and the sentinels, records what they report, and reports
-// whether the instance is whole.
+// observeTopology reads the members and the sentinels, records what they report, and says what
+// holds the instance back. The reason is empty when the instance is whole. It only describes the
+// decision, it never takes part in it.
 //
 // The members are the source of truth for who is primary. The sentinels' own answer is published
 // next to it, and a disagreement is how a failover in progress or a stale sentinel shows up.
@@ -180,12 +182,12 @@ func (r *ValkeySentinelReconciler) observeTopology(
 	status *valkeyv1alpha1.ValkeySentinelStatus,
 	creds credentials,
 	in instance,
-) (bool, error) {
+) (string, error) {
 	replicas := instance.Spec.Replicas
 
 	sentinels, err := readySentinels(ctx, r.Client, in)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	status.ReadySentinels = sentinels
 	status.QuorumReachable = quorumReachable(sentinels, instance.Spec.Sentinel.Quorum)
@@ -194,9 +196,9 @@ func (r *ValkeySentinelReconciler) observeTopology(
 	key := client.ObjectKey{Namespace: instance.Namespace, Name: valkey.MembersName(instance.Name)}
 	if err := r.Get(ctx, key, &set); err != nil {
 		if apierrors.IsNotFound(err) {
-			return false, nil
+			return "the member StatefulSet does not exist yet", nil
 		}
-		return false, fmt.Errorf("get statefulset: %w", err)
+		return "", fmt.Errorf("get statefulset: %w", err)
 	}
 
 	// What the last pass confirmed. Read for one purpose only, noticing that the primary moved so
@@ -208,7 +210,7 @@ func (r *ValkeySentinelReconciler) observeTopology(
 		status.ReadyReplicas = 0
 		status.Primary = ""
 		status.SentinelPrimaryAddress = ""
-		return false, nil
+		return "no member pod is ready", nil
 	}
 
 	observed := observeMembers(ctx, r.Dialer, observeOptions{
@@ -236,20 +238,21 @@ func (r *ValkeySentinelReconciler) observeTopology(
 			// Nothing holds data yet, so there is nothing for the sentinels to have decided.
 			primary := electBootstrapPrimary(observed)
 			if err := clearSplitPrimaryLabels(ctx, r.Client, instance.Namespace, observed, primary); err != nil {
-				return false, err
+				return "", err
 			}
-			return false, alignReplicas(ctx, r.Dialer, in, observed, creds, primary)
+			return "the members are being formed into one primary and its replicas",
+				alignReplicas(ctx, r.Dialer, in, observed, creds, primary)
 		}
 
 		// A formed instance belongs to the sentinels. A member promoted by a failover holds no data
 		// of its own yet and looks unattached, and adopting it into the old primary would undo the
 		// failover. So the sentinels' decision is followed when they are settled and agree, and
 		// nothing is changed while a failover runs, the sentinels differ or none answers.
-		return false, r.followSentinels(ctx, instance, observed, creds, in)
+		return r.followSentinels(ctx, instance, observed, creds, in)
 	}
 
 	if err := labelPodRoles(ctx, r.Client, instance.Namespace, observed); err != nil {
-		return false, err
+		return "", err
 	}
 
 	if observed.Primary == "" {
@@ -259,7 +262,7 @@ func (r *ValkeySentinelReconciler) observeTopology(
 		// failover from the timestamp below: the pass that sees the new primary would find
 		// nothing to compare with.
 		status.Primary = previous
-		return false, nil
+		return "no member reports the primary role, the sentinels have not elected one yet", nil
 	}
 
 	status.Primary = observed.Primary
@@ -270,7 +273,7 @@ func (r *ValkeySentinelReconciler) observeTopology(
 
 	primaryIP, err := podIP(ctx, r.Client, instance.Namespace, observed.Primary)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 
 	// Every sentinel is asked. The address is published only while they all report the same one, and
@@ -294,15 +297,39 @@ func (r *ValkeySentinelReconciler) observeTopology(
 		sentinelFailover(r.Client, r.Dialer, in, creds, spec.Quorum, spec.Replicas, status.QuorumReachable),
 	)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 
-	healthy := len(observed.Unreachable) == 0 &&
-		set.Status.ReadyReplicas == *set.Spec.Replicas &&
-		observed.InSyncReplicas == replicas-1 &&
-		status.QuorumReachable &&
-		agreed
-	return healthy && upgraded, nil
+	// Same checks as before, in the same order. The first one that fails names itself.
+	switch {
+	case len(observed.Unreachable) != 0:
+		return fmt.Sprintf("members %v did not answer", observed.Unreachable), nil
+	case set.Status.ReadyReplicas != *set.Spec.Replicas:
+		return fmt.Sprintf("the StatefulSet reports %d of %d pods ready", set.Status.ReadyReplicas, *set.Spec.Replicas), nil
+	case observed.InSyncReplicas != replicas-1:
+		return fmt.Sprintf("%d of %d replicas are in sync with the primary", observed.InSyncReplicas, replicas-1), nil
+	case !status.QuorumReachable:
+		return fmt.Sprintf("%d sentinels are ready, a quorum needs %d", status.ReadySentinels, spec.Quorum), nil
+	case !agreed:
+		return fmt.Sprintf("the sentinels do not name the primary the members report: sentinels say %s, members say %s (pod ip %q)",
+			describeViews(views, spec.Replicas), observed.Primary, primaryIP), nil
+	case !upgraded:
+		return "a rollout to the current revision is in progress", nil
+	}
+	return "", nil
+}
+
+// describeViews says what the sentinels answered, for a message. One entry per sentinel that
+// replied, with the flags it reported.
+func describeViews(views sentinelViews, asked int32) string {
+	if len(views.Views) == 0 {
+		return fmt.Sprintf("nothing, none of %d sentinels answered", asked)
+	}
+	parts := make([]string, 0, len(views.Views))
+	for _, view := range views.Views {
+		parts = append(parts, fmt.Sprintf("%s flags %q", sentinelAddress(view), view.Flags))
+	}
+	return fmt.Sprintf("%s (%d of %d answered)", strings.Join(parts, ", "), len(views.Views), asked)
 }
 
 // followSentinels handles two or more members claiming the primary role in a formed instance.
@@ -324,20 +351,21 @@ func (r *ValkeySentinelReconciler) followSentinels(
 	observed observation,
 	creds credentials,
 	in instance,
-) error {
+) (string, error) {
 	spec := instance.Spec.Sentinel
 	views := askSentinels(ctx, r.Dialer, in, creds, spec.Replicas)
 
 	view, settled := views.Primary(spec.Quorum)
 	if !settled {
-		return nil
+		return fmt.Sprintf("members %v claim the primary role and the sentinels are not settled on one, sentinels say %s",
+			observed.Primaries, describeViews(views, spec.Replicas)), nil
 	}
 
 	primary := ""
 	for _, name := range observed.Primaries {
 		ip, err := podIP(ctx, r.Client, instance.Namespace, name)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if sentinelNamesPod(view, name, ip) {
 			primary = name
@@ -346,13 +374,13 @@ func (r *ValkeySentinelReconciler) followSentinels(
 	}
 	if primary == "" {
 		if err := clearSplitPrimaryLabels(ctx, r.Client, instance.Namespace, observed, ""); err != nil {
-			return err
+			return "", err
 		}
-		return fmt.Errorf("%w: %v, sentinels name %s", errSplit, observed.Primaries, sentinelAddress(view))
+		return "", fmt.Errorf("%w: %v, sentinels name %s", errSplit, observed.Primaries, sentinelAddress(view))
 	}
 
 	if err := clearSplitPrimaryLabels(ctx, r.Client, instance.Namespace, observed, primary); err != nil {
-		return err
+		return "", err
 	}
 
 	// Only the sentinel that runs a failover reports failover_in_progress. If it is the one that
@@ -360,7 +388,8 @@ func (r *ValkeySentinelReconciler) followSentinels(
 	// empty promoted member at that primary would undo the failover. So nothing is repointed until
 	// every sentinel answered and agrees.
 	if len(views.Views) < int(spec.Replicas) {
-		return nil
+		return fmt.Sprintf("members %v claim the primary role and only %d of %d sentinels answered",
+			observed.Primaries, len(views.Views), spec.Replicas), nil
 	}
 
 	// Only members that hold nothing are repointed, and the replicas, which the sentinels are
@@ -377,7 +406,8 @@ func (r *ValkeySentinelReconciler) followSentinels(
 			scoped.Members = append(scoped.Members, member)
 		}
 	}
-	return alignReplicas(ctx, r.Dialer, in, scoped, creds, primary)
+	return fmt.Sprintf("members %v claim the primary role, repointing the others at %s", observed.Primaries, primary),
+		alignReplicas(ctx, r.Dialer, in, scoped, creds, primary)
 }
 
 func (r *ValkeySentinelReconciler) timestamp() metav1.Time {
