@@ -9,14 +9,15 @@ import (
 	"strings"
 )
 
-// Default images. Both carry a tag and no digest: Renovate pins the digest in this file, which is
-// the one place either default is written.
+// Default images. Both carry a tag and the digest of the multi platform manifest list, so a pull
+// resolves to the same content on linux/amd64 and linux/arm64. Renovate keeps the digest current
+// in this file, which is the one place either default is written.
 const (
 	// DefaultImageRepository is the image the Valkey project publishes.
 	DefaultImageRepository = "docker.io/valkey/valkey"
 	// DefaultExporterImage is redis_exporter, which supports the Valkey 7, 8 and 9 lines and
 	// serves /metrics on PortExporter.
-	DefaultExporterImage = "docker.io/oliver006/redis_exporter:v1.94.0"
+	DefaultExporterImage = "docker.io/oliver006/redis_exporter:v1.94.0@sha256:0842ef7110e62b40bbde2d5c11f38c6fbd99f7100c75e3866637c1b335a1eff7"
 )
 
 // Supported major versions. The CRD pattern already rejects anything else, so this is the second
