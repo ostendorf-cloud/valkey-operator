@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"log/slog"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -27,6 +28,21 @@ type observeOptions struct {
 	Password        string
 	TLS             *tls.Config
 }
+
+// String keeps the password out of %v and %s, and so out of a log line that formats the value.
+func (o observeOptions) String() string {
+	// A type without the methods, so formatting it does not call String again.
+	type plain observeOptions
+	shown := plain(o)
+	shown.Password = secretValue(o.Password)
+	return fmt.Sprintf("observeOptions%+v", shown)
+}
+
+// GoString keeps the password out of %#v.
+func (o observeOptions) GoString() string { return o.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (o observeOptions) LogValue() slog.Value { return slog.StringValue(o.String()) }
 
 // observation is what the members reported, plus what that means.
 type observation struct {

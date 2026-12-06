@@ -39,15 +39,10 @@ type credentials struct {
 }
 
 // redacted stands in for a password in every formatted form of a value that carries one.
-const redacted = "[REDACTED]"
+const redacted = valkey.Redacted
 
 // secretValue reports a password as redacted, or as unset so that a log still tells the two apart.
-func secretValue(password string) string {
-	if password == "" {
-		return ""
-	}
-	return redacted
-}
+func secretValue(password string) string { return valkey.RedactPassword(password) }
 
 // String keeps the password out of %v and %s, and so out of a log line that formats the value.
 func (c credentials) String() string {

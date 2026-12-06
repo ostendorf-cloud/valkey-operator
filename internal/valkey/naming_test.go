@@ -3,7 +3,13 @@
 
 package valkey
 
-import "testing"
+import (
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
+)
 
 func TestObjectLabelsCannotOverwriteSelectorLabels(t *testing.T) {
 	// A user supplied label that lands on a selector key would detach a StatefulSet from its
@@ -105,8 +111,17 @@ func TestObjectNamesAreDistinctWithinAKind(t *testing.T) {
 func TestUserSecretNameSeparatesValkeyUsers(t *testing.T) {
 	// Two ValkeyUsers for the username app on different instances are two objects with two
 	// names. Their generated Secrets must not share one.
-	first := UserSecretName("cache-app")
-	second := UserSecretName("queue-app")
+	user := func(name, target string) *valkeyv1alpha1.ValkeyUser {
+		return &valkeyv1alpha1.ValkeyUser{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "data"},
+			Spec: valkeyv1alpha1.ValkeyUserSpec{
+				TargetRef: valkeyv1alpha1.TargetReference{Name: target},
+				Username:  "app",
+			},
+		}
+	}
+	first := UserSecretName(user("cache-app", "cache"))
+	second := UserSecretName(user("queue-app", "queue"))
 	if first == second {
 		t.Errorf("two ValkeyUsers resolve to the same secret %q", first)
 	}

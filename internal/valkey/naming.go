@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
 )
 
 // Topology names the shape an instance runs in. It is part of the label set, so a selector can
@@ -178,10 +180,11 @@ const MaxSnapshotRequest = 16
 
 var snapshotRequest = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
-// UserSecretName holds a generated ValkeyUser password. It takes the name of the ValkeyUser
-// object and never the username inside it: two ValkeyUsers on different instances may carry the
-// same username, and the object name is what is unique within a namespace.
-func UserSecretName(valkeyUser string) string { return valkeyUser + "-valkey-user" }
+// UserSecretName holds a generated ValkeyUser password. It derives from the name of the ValkeyUser
+// object and never from spec.username: two ValkeyUsers on different instances may carry the same
+// username, and the object name is what is unique within a namespace. Taking the object makes
+// the wrong input impossible to pass.
+func UserSecretName(user *valkeyv1alpha1.ValkeyUser) string { return user.Name + "-valkey-user" }
 
 // PodFQDN is the in cluster DNS name of one member, which is what replicaof and the sentinel
 // monitor directive have to be given. A short name resolves differently depending on the client

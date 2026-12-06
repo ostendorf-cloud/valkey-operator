@@ -17,6 +17,9 @@ func TestSecretBearingValuesRedactThePassword(t *testing.T) {
 	tests := map[string]any{
 		"credentials": credentials{Password: testPassword, SecretName: "cache-auth", Key: "password"},
 		"dialOptions": dialOptions{Host: "cache-0", Port: 6379, Password: testPassword},
+		"observeOptions": observeOptions{
+			Namespace: "data", StatefulSetName: "cache", Port: 6379, Password: testPassword,
+		},
 	}
 
 	for name, value := range tests {
@@ -28,7 +31,7 @@ func TestSecretBearingValuesRedactThePassword(t *testing.T) {
 			forms := map[string]string{
 				"%v":   fmt.Sprintf("%v", value),
 				"%+v":  fmt.Sprintf("%+v", value),
-				"%s":   fmt.Sprintf("%s", value),
+				"%s":   fmt.Sprint(value),
 				"%#v":  fmt.Sprintf("%#v", value),
 				"slog": logged.String(),
 			}
