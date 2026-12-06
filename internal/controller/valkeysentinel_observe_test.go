@@ -528,6 +528,39 @@ func TestObserveTopologyLeavesAFailoverInFlightAlone(t *testing.T) {
 	}
 }
 
+// The sentinel that runs a failover is the only one that reports it. With that one unreachable the
+// others still name the old primary and look settled, so the empty promoted member must not be
+// pointed back at it.
+func TestObserveTopologyDoesNotUndoAFailoverWhenTheLeaderSentinelIsUnreachable(t *testing.T) {
+	t.Parallel()
+
+	cache0 := valkey.PodFQDN("cache-0", "cache-headless", "data")
+	tests := []struct {
+		name   string
+		mutate func(*fakeMember)
+	}{
+		{"the connection fails", func(m *fakeMember) { m.DialError = errors.New("connection refused") }},
+		{"the command fails", func(m *fakeMember) { m.SentinelError = errors.New("timeout") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cluster := promotedDuringFailover()
+			setSentinels(cluster, valkey.SentinelPrimary{Host: cache0, Port: 6379, Flags: "master"})
+			tt.mutate(cluster.members["cache-sentinel-0"])
+			fixture := newSentinelFixture(t, cluster, sentinelFixtureOptions{Previous: "cache-0"})
+
+			if _, err := fixture.observe(t); err != nil {
+				t.Fatalf("observe: %v", err)
+			}
+			if len(cluster.Followed)+len(cluster.Promoted) != 0 {
+				t.Errorf("the reconciler acted: followed %v, promoted %v", cluster.Followed, cluster.Promoted)
+			}
+		})
+	}
+}
+
 func TestObserveTopologyFollowsTheSentinelsOnceTheyAgree(t *testing.T) {
 	t.Parallel()
 

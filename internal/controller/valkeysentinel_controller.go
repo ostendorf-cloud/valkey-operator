@@ -311,7 +311,12 @@ func (r *ValkeySentinelReconciler) observeTopology(
 // the claimants that hold nothing are pointed at it. A claimant that holds data is left alone: the
 // sentinels demote it themselves, and a real split is reported and not reconciled.
 //
-// While a failover runs, the sentinels differ, or too few answer, nothing is changed.
+// While a failover runs, the sentinels differ, or too few answer, nothing is changed. A claimant is
+// repointed only when every sentinel answered. While nothing is changed the instance stays at
+// WaitingForMembers and not SplitPrimary: two claimants with disagreeing or silent sentinels are
+// what a failover that is still settling looks like, and reporting a split there would be wrong
+// for the common case. A split is reported once the sentinels agree on a member that is none of
+// the claimants.
 func (r *ValkeySentinelReconciler) followSentinels(
 	ctx context.Context,
 	instance *valkeyv1alpha1.ValkeySentinel,
@@ -347,6 +352,14 @@ func (r *ValkeySentinelReconciler) followSentinels(
 
 	if err := clearSplitPrimaryLabels(ctx, r.Client, instance.Namespace, observed, primary); err != nil {
 		return err
+	}
+
+	// Only the sentinel that runs a failover reports failover_in_progress. If it is the one that
+	// did not answer, the others still name the old primary and look settled, and repointing the
+	// empty promoted member at that primary would undo the failover. So nothing is repointed until
+	// every sentinel answered and agrees.
+	if len(views.Views) < int(spec.Replicas) {
+		return nil
 	}
 
 	// Only members that hold nothing are repointed, and the replicas, which the sentinels are
