@@ -118,5 +118,38 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task --trusted-hosts github.com test:go
 
+  chart-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task --trusted-hosts github.com chart:lint
+
+  chart-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task --trusted-hosts github.com chart:drift
+
+  chart-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task --trusted-hosts github.com chart:test
+
+  # The one chart check that needs the network: kubeconform fetches its schemas.
+  chart-kubeconform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task --trusted-hosts github.com chart:kubeconform
+
   renovate-config:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-renovate-config.yaml@v0

@@ -20,6 +20,15 @@ gitleaks = "8.30.1"
 # and a formatter, both pinned.
 shellcheck = "0.12.0"
 shfmt = "3.14.1"
+# The chart tools. Helm stays on 3, because the helm-unittest plugin manifest is the Helm 3 format.
+helm = "3.22.1"
+# Fetches its schemas over the network, so only the CI job runs it.
+kubeconform = "0.8.0"
+# Copies the generated rules into the chart and compares them with the rendered roles.
+yq = "4.54.3"
+# A Helm plugin, not in the registry, so the generic GitHub release backend pins it. The
+# chart:test task builds the plugin directory Helm expects around it.
+"github:helm-unittest/helm-unittest" = "1.3.0"
 # addlicense has no short name in the mise registry. It is the one entry here
 # that needs the explicit aqua backend prefix to resolve.
 "aqua:google/addlicense" = "1.2.0"

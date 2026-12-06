@@ -1,6 +1,13 @@
 # One implicit "main" component for the whole repository: plain vX.Y.Z tags and a
-# root CHANGELOG.md, both release-me defaults. The "files" list is added as the files appear:
-# charts/valkey-operator/Chart.yaml (version and appVersion) with the chart.
+# root CHANGELOG.md, both release-me defaults.
 initial-version: 0.1.0
 # Below 1.0.0 a breaking change bumps the minor, so the major stays a deliberate decision.
 bump-minor-pre-major: true
+# The chart version and the appVersion both follow the release. The image tag the chart defaults
+# to is appVersion, the string image.yaml pushes.
+files:
+  - path: charts/valkey-operator/Chart.yaml
+    updater: helm
+  - path: charts/valkey-operator/Chart.yaml
+    updater: yaml
+    key: appVersion
