@@ -113,6 +113,7 @@ rules:
 - apiGroups:
   - valkey.ostendorf.cloud
   resources:
+  - valkeysentinels
   - valkeystandalones
   verbs:
   - create
@@ -125,12 +126,14 @@ rules:
 - apiGroups:
   - valkey.ostendorf.cloud
   resources:
+  - valkeysentinels/finalizers
   - valkeystandalones/finalizers
   verbs:
   - update
 - apiGroups:
   - valkey.ostendorf.cloud
   resources:
+  - valkeysentinels/status
   - valkeystandalones/status
   verbs:
   - get
