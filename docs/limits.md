@@ -13,24 +13,28 @@ This page lists what the operator does not do and where its behaviour has bounds
 - Valkey 8 and 9 only.
   The API server rejects other versions.
 - A version downgrade is refused.
-- Kubernetes: the test suite runs against 1.36.2.
+- Kubernetes: the envtest suite runs against 1.36.2.
   Older versions are not claimed.
 
 ## Sizes
 
 | Setting | Range |
 | --- | --- |
-| `ValkeySentinel` members | 2 to 16, default 3 |
-| `ValkeySentinel` sentinels | 1 to 9, default 3 |
-| `ValkeyCluster` shards | 3 to 64 |
-| `ValkeyCluster` replicas per shard | 0 to 5 |
+| `ValkeyStandalone` `spec.replicas` | 0 to 16, default 0 |
+| `ValkeySentinel` `spec.replicas` (members) | 2 to 16, default 3 |
+| `ValkeySentinel` `spec.sentinel.replicas` | 1 to 9, default 3 |
+| `ValkeyCluster` `spec.shards` | 3 to 64, default 3 |
+| `ValkeyCluster` `spec.replicasPerShard` | 0 to 5, default 1 |
 
 ## Not supported
 
 - Volume resize.
-  `spec.persistence.size` cannot change after creation.
+  The operator only renders the volume claim template.
+  It never patches or resizes an existing claim.
+  Treat `spec.persistence.size` as fixed once the volumes exist.
 - A read Service for `ValkeyCluster`.
   The client Service selects every member.
+  The operator creates a read Service only outside cluster mode and only with more than one member.
 - A rollout under `OnDelete` without your action.
   You delete the pods.
 - Automatic resolution of a split primary.

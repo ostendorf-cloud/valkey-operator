@@ -8,34 +8,39 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md).
 The operator acts for whoever can create or edit its custom resources.
 Treat write access to `ValkeyStandalone`, `ValkeySentinel`, `ValkeyCluster` and `ValkeyUser` as a privilege.
 
-- A person who can write a resource decides the images, the pod settings and the Secrets it names.
-- The operator runs with a cluster wide role.
+- A person who can write a resource sets the images (`spec.image`, `spec.backup.uploaderImage`,
+  `spec.metrics.image`), the service account and the Secrets it names.
+- The operator runs with a cluster role.
+  Its markers grant `get`, `list`, `watch`, `create`, `patch` and `delete` on Secrets.
   See the table in [install](install.md).
-- Grant write access to these kinds only to people who may run workloads and read Secrets in that namespace.
-- A `ValkeyUser` can create accounts on the instance it targets.
-  The target must be in the same namespace.
+- Grant write access to these kinds only to people who may run workloads and read Secrets in that
+  namespace.
+- A `ValkeyUser` creates an account on the instance it targets.
+  The target is in the same namespace.
+  The ACL rules in the resource decide what the account may do.
 - Give each team its own namespace, and bind roles per namespace.
 - The `--watch-namespaces` flag limits which namespaces the operator reconciles.
 
 ## What a Secret reference exposes
 
-The operator reads a Secret by the name given in the spec.
-It reads in the namespace of the resource only.
+Every Secret reference in the API is a name in the namespace of the resource.
+The types are `LocalObjectReference`, which carries no namespace field.
 
 | Reference | What the operator does with it |
 | --- | --- |
 | `spec.auth.secretRef` | Reads the password. Never writes the Secret. |
-| `spec.tls.secretRef` | Reads the certificate, key and CA. Mounts them into the members. |
-| `spec.backup.s3.credentialsSecretRef` | Hands the keys to the backup and restore Jobs as environment values from the Secret. |
-| `spec.restore.s3.credentialsSecretRef` | Hands the keys to the restore init container. |
-| `ValkeyUser` password reference | Reads the password and applies it to the members. |
+| `spec.tls.secretRef` | Reads the certificate, key and CA, and mounts the Secret into the members. |
+| `spec.backup.s3.credentialsSecretRef` | Passes the keys to the backup Jobs as environment variables from the Secret. |
+| `spec.restore.s3.credentialsSecretRef` | Passes the keys to the restore init container the same way. |
+| `ValkeyUser` `passwordSecretRef` | Reads the password and applies it to the members. Never writes the Secret. |
 
-- Anyone who can read the pods of an instance can read the Secrets those pods use.
-  Restrict `get` on pods, `exec` and Secrets in that namespace.
 - The generated password Secret `<instance>-auth` holds the admin password.
   Anyone who reads it has full access to the instance.
-- The rendered configuration Secret is `<instance>-config`.
-  It holds the settings the operator renders.
+- The configuration Secret `<instance>-config` holds the rendered `valkey.conf`.
+  Valkey has no file based `requirepass`, so the password is in that file.
+  Treat read access to it like read access to the password Secret.
+- A pod with a `secretKeyRef` environment variable exposes the value to anyone who can exec into it.
+  Restrict `pods/exec` in the namespace.
 
 ## Pod hardening
 
@@ -56,7 +61,9 @@ The builders in `internal/valkey/statefulset.go` define them.
   The policy needs a network plugin that enforces it.
 - Only the peers in `spec.networkPolicy.clients`, the instance members and the pods in
   `spec.networkPolicy.operator` reach the client port.
+  The backup Job pods carry the instance labels, so the policy counts them as members.
   An empty `clients` list lets no application in.
+- The cluster bus accepts the members only.
 - The exporter port accepts only the namespaces in `monitoringNamespaceSelector`.
   An empty selector lets nothing scrape it.
 
@@ -73,7 +80,7 @@ Every connection the operator makes to a member uses the instance TLS settings.
 
 A password change is a rollout.
 Change the Secret, and the operator restarts the members one at a time.
-Clients with the old password fail after their member restarts.
+Clients that hold the old password stop working once a member restarts with the new one.
 Rotate the clients together with the Secret.
 The steps are in [authentication](authentication.md).
 
@@ -86,9 +93,9 @@ A snapshot holds the whole data set.
 
 - The operator requires an `https://` endpoint for a backup.
 - The bucket and its access rules are yours.
-  Grant the credentials write and delete on the prefix only.
-- The snapshot is not encrypted by the operator.
-  Use bucket side encryption.
+- The upload script calls `put-object`, `list-objects-v2` and `delete-object`.
+  The credentials need those three on the prefix, and the restore needs `get-object`.
+- The script passes no encryption option to the upload.
 
 ## Where the operator trusts the cluster
 
