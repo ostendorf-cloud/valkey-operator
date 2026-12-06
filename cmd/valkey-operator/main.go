@@ -208,6 +208,11 @@ func run() error {
 		return fmt.Errorf("set up valkeystandalone controller: %w", err)
 	}
 
+	sentinel := &controller.ValkeySentinelReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
+	if err := sentinel.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("set up valkeysentinel controller: %w", err)
+	}
+
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return fmt.Errorf("add health check: %w", err)
 	}

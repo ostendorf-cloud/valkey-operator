@@ -24,6 +24,9 @@ var (
 	// errSplit is more than one member claiming the primary role. The operator stops rather
 	// than picking one, because writing to either diverges the data further.
 	errSplit = errors.New("members disagree about the primary")
+	// errSentinelDisagrees is a handover the sentinels cannot carry out safely: they watch another
+	// member than the one the rollout means to restart, or too few of them are up.
+	errSentinelDisagrees = errors.New("sentinels cannot hand over")
 	// errTLSPending is a certificate that does not exist yet. Nothing is wrong, the issuer has
 	// not finished, and the members are not up either.
 	errTLSPending = errors.New("certificate not issued yet")
@@ -42,6 +45,8 @@ func reasonFor(err error) string {
 		return ReasonDowngradeRefused
 	case errors.Is(err, errSplit):
 		return ReasonSplitPrimary
+	case errors.Is(err, errSentinelDisagrees):
+		return ReasonSentinelDisagrees
 	case errors.Is(err, errTLSPending):
 		return ReasonProgressing
 	case meta.IsNoMatchError(err):

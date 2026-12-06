@@ -121,6 +121,11 @@ func ReadService(instance, namespace string, topology Topology, tls bool, labels
 
 // SentinelService is what sentinel aware clients query for the current primary. Any sentinel can
 // answer, so this selects all of them.
+//
+// Headless, and the governing Service of the sentinel StatefulSet, so every sentinel has a DNS name
+// of its own. The operator asks each sentinel in turn: one answer from one arbitrary sentinel says
+// nothing about the others, and a ClusterIP would hide which one answered. A sentinel aware client
+// takes the list of addresses it resolves to, which is what it expects.
 func SentinelService(instance, namespace string, tls bool, labels map[string]string) *corev1.Service {
 	port := PortSentinel
 	name := PortNameSentinel
@@ -135,7 +140,7 @@ func SentinelService(instance, namespace string, tls bool, labels map[string]str
 			Labels:    labels,
 		},
 		Spec: corev1.ServiceSpec{
-			Type:                     corev1.ServiceTypeClusterIP,
+			ClusterIP:                corev1.ClusterIPNone,
 			PublishNotReadyAddresses: true,
 			Selector:                 SelectorLabels(instance, TopologySentinel, ComponentSentinel),
 			Ports: []corev1.ServicePort{{
