@@ -57,7 +57,9 @@ var _ = Describe("ValkeyUser", Ordered, func() {
 				Enabled:   true,
 				ACL: valkeyv1alpha1.ACLSpec{
 					KeyPatterns:  []string{"orders:*"},
-					CommandRules: []string{"+@read", "+@write"},
+					// PING sits in @fast and @connection, not in @read or @write, and the
+					// specs use it to probe the login.
+					CommandRules: []string{"+@read", "+@write", "+ping"},
 				},
 			},
 		}
