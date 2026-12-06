@@ -8,6 +8,8 @@ on:
     types: [edited]
   # A pull request with a merge conflict starts no pull_request run, so a
   # rebase tick on it needs this trigger. It also covers clean pull requests.
+  # The reusable workflow checks out the default branch only, never the pull
+  # request head, and runs only for pull requests of the dependencies bot.
   pull_request_target:
     types: [edited]
   # Renovate runs when the checks of a Renovate branch have finished. The
@@ -25,4 +27,5 @@ permissions:
 jobs:
   renovate:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-renovate.yaml@v0
-    secrets: inherit
+    secrets:
+      GH_APP_DEPENDENCIES_PRIVATE_KEY: ${{ secrets.GH_APP_DEPENDENCIES_PRIVATE_KEY }}
