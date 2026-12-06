@@ -1,8 +1,8 @@
 # The build stage always runs on the build machine and cross compiles, so building the arm64 image
 # on an amd64 runner needs no emulation. Nothing runs inside the final stage.
 #
-# OWNER STEP: both base images below are pinned by tag only. The sandbox that wrote this file
-# had no registry access, so no manifest list digest could be resolved. Pin each one with
+# OWNER STEP: both base images below are pinned by tag only, because no manifest list digest
+# was resolved yet. Pin each one with
 # `crane digest <image>:<tag>` (the digest of the manifest list, not of one platform), or merge
 # the Renovate pin pull request the dockerfile rule in renovate.json opens.
 FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
