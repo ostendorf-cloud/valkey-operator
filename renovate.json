@@ -31,6 +31,13 @@
   ],
   "packageRules": [
     {
+      "description": "Pin the Dockerfile base images by manifest list digest",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "pinDigests": true
+    },
+    {
       "description": "Pin the default images by manifest list digest",
       "matchManagers": [
         "custom.regex"
