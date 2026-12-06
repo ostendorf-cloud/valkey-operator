@@ -1,0 +1,11 @@
+title = "valkey-operator"
+
+[extend]
+useDefault = true
+
+# The RBAC test lists CRD resource names such as "valkeystandalones/finalizers".
+# The generic-api-key rule reads them as keys. Only this rule and this file are covered.
+[[allowlists]]
+description = "CRD resource names in the RBAC test"
+targetRules = ["generic-api-key"]
+paths = ['''internal/controller/rbac_test\.go''']

@@ -87,13 +87,19 @@ tasks:
     cmds:
       - controller-gen crd paths=./... output:crd:artifacts:config=config/crd/bases
 
+  rbac:
+    desc: Generate the manager ClusterRole from the kubebuilder RBAC markers
+    cmds:
+      - controller-gen rbac:roleName=manager-role paths=./... output:rbac:artifacts:config=config/rbac
+
   validate:generated:
     desc: Fail when a generated file is stale, hand edited or not committed
     cmds:
       - task: generate
       - task: manifests
+      - task: rbac
       # git status sees modified and untracked files. git diff sees only tracked ones.
-      # The paths are the ones generate and manifests write.
+      # The paths are the ones generate, manifests and rbac write.
       - |
         changes="$(git status --porcelain -- api config)"
         if [ -n "$changes" ]; then

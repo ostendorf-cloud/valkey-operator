@@ -1,0 +1,32 @@
+# Write access to the four kinds, aggregated into the built in edit role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: valkey-edit-role
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+rules:
+  - apiGroups:
+      - valkey.ostendorf.cloud
+    resources:
+      - valkeystandalones
+      - valkeysentinels
+      - valkeyclusters
+      - valkeyusers
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - valkey.ostendorf.cloud
+    resources:
+      - valkeystandalones/status
+      - valkeysentinels/status
+      - valkeyclusters/status
+      - valkeyusers/status
+    verbs:
+      - get
