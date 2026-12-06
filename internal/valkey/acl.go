@@ -5,6 +5,7 @@ package valkey
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 
 	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
@@ -26,6 +27,22 @@ type ACLUser struct {
 	ChannelPatterns []string
 	CommandRules    []string
 }
+
+// String keeps the password out of %v and %s. ACLRules reads the field itself and is not
+// affected.
+func (u ACLUser) String() string {
+	// A type without the methods, so formatting it does not call String again.
+	type plain ACLUser
+	shown := plain(u)
+	shown.Password = RedactPassword(u.Password)
+	return fmt.Sprintf("ACLUser%+v", shown)
+}
+
+// GoString keeps the password out of %#v.
+func (u ACLUser) GoString() string { return u.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (u ACLUser) LogValue() slog.Value { return slog.StringValue(u.String()) }
 
 // ACLUserFromSpec turns a ValkeyUser spec and its resolved password into a renderable user.
 func ACLUserFromSpec(spec valkeyv1alpha1.ValkeyUserSpec, password string) ACLUser {

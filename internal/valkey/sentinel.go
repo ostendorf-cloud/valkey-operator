@@ -5,6 +5,7 @@ package valkey
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,6 +56,22 @@ type SentinelSettings struct {
 	// Overrides are user supplied directives, already validated.
 	Overrides map[string]string
 }
+
+// String keeps the password out of %v and %s. RenderSentinel reads the field itself and is not
+// affected.
+func (s SentinelSettings) String() string {
+	// A type without the methods, so formatting it does not call String again.
+	type plain SentinelSettings
+	shown := plain(s)
+	shown.Password = RedactPassword(s.Password)
+	return fmt.Sprintf("SentinelSettings%+v", shown)
+}
+
+// GoString keeps the password out of %#v.
+func (s SentinelSettings) GoString() string { return s.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (s SentinelSettings) LogValue() slog.Value { return slog.StringValue(s.String()) }
 
 // RenderSentinel produces sentinel.conf. Deterministic for equal input, for the same reason the
 // member configuration is.
