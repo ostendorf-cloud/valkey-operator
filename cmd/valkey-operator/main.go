@@ -29,6 +29,15 @@ import (
 	"github.com/ostendorf-cloud/valkey-operator/internal/controller"
 )
 
+// The markers below cover the manager process itself. The reconcilers carry their own.
+//
+// Leader election holds a Lease, so the elected replica can change it.
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
+// Secure metrics authenticate each scrape with a token review.
+// +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
+// Secure metrics authorize each scrape with a subject access review.
+// +kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
+
 // version is set at build time.
 var version = "dev"
 
