@@ -237,6 +237,11 @@ func run() error {
 		return fmt.Errorf("set up valkeysentinel controller: %w", err)
 	}
 
+	cluster := &controller.ValkeyClusterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
+	if err := cluster.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("set up valkeycluster controller: %w", err)
+	}
+
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return fmt.Errorf("add health check: %w", err)
 	}

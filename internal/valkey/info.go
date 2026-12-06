@@ -190,6 +190,9 @@ type Node struct {
 	Myself bool
 	// Failing is true when the node is marked fail or fail?.
 	Failing bool
+	// Failed is true only for the fail flag. The CLUSTER NODES documentation separates it from
+	// fail?, which is one node's suspicion that a majority has not confirmed.
+	Failed bool
 	// Handshake is true while the node is still being introduced. Such an entry carries a
 	// random id rather than the node's own, so it can only be recognised by its address, and a
 	// second CLUSTER MEET while it is in this state restarts the introduction instead of
@@ -202,6 +205,19 @@ type Node struct {
 	// Migrating is true when at least one slot is importing or migrating, which means a reshard
 	// is in flight and a second one must not start.
 	Migrating bool
+	// Open lists those slots with the node on the other side. The CLUSTER NODES documentation
+	// puts them on the myself line only, so only the entry of the node that was asked has any.
+	Open []OpenSlot
+}
+
+// OpenSlot is a slot that is importing to or migrating from the node whose line carries it.
+type OpenSlot struct {
+	Slot int
+	// Peer is the id of the node on the other side: the source of an import, the target of a
+	// migration.
+	Peer string
+	// Importing is true when the slot is arriving at this node, false when it is leaving.
+	Importing bool
 }
 
 // SlotRange is an inclusive range of hash slots.
@@ -249,7 +265,9 @@ func ParseClusterNodes(raw string) ([]Node, error) {
 				node.Role = RolePrimary
 			case "slave", "replica":
 				node.Role = RoleReplica
-			case "fail", "fail?":
+			case "fail":
+				node.Failing, node.Failed = true, true
+			case "fail?":
 				node.Failing = true
 			case "handshake":
 				node.Handshake = true
@@ -266,9 +284,15 @@ func ParseClusterNodes(raw string) ([]Node, error) {
 		node.LinkUp = parts[7] == "connected"
 
 		for _, field := range parts[8:] {
-			// An importing or migrating marker looks like [slot-<-nodeid] or [slot->-nodeid].
+			// An importing or migrating marker is [slot-<-nodeid] or [slot->-nodeid], see the
+			// CLUSTER NODES documentation.
 			if strings.HasPrefix(field, "[") {
+				open, err := parseOpenSlot(field)
+				if err != nil {
+					return nil, fmt.Errorf("parse cluster nodes: %w", err)
+				}
 				node.Migrating = true
+				node.Open = append(node.Open, open)
 				continue
 			}
 			slots, err := parseSlotRange(field)
@@ -332,6 +356,25 @@ func splitNodeAddress(field string) (host string, port int, err error) {
 		return "", 0, fmt.Errorf("node address %q: %w", field, err)
 	}
 	return host, port, nil
+}
+
+func parseOpenSlot(field string) (OpenSlot, error) {
+	inner := strings.TrimSuffix(strings.TrimPrefix(field, "["), "]")
+
+	slot, peer, importing := "", "", false
+	if before, after, ok := strings.Cut(inner, "->-"); ok {
+		slot, peer = before, after
+	} else if before, after, ok := strings.Cut(inner, "-<-"); ok {
+		slot, peer, importing = before, after, true
+	} else {
+		return OpenSlot{}, fmt.Errorf("open slot %q is neither importing nor migrating", field)
+	}
+
+	number, err := strconv.Atoi(slot)
+	if err != nil || peer == "" {
+		return OpenSlot{}, fmt.Errorf("open slot %q is malformed", field)
+	}
+	return OpenSlot{Slot: number, Peer: peer, Importing: importing}, nil
 }
 
 func parseSlotRange(field string) (SlotRange, error) {

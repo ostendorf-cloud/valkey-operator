@@ -39,8 +39,8 @@ func HeadlessService(instance, namespace string, topology Topology, tls bool, la
 	if topology == TopologyCluster {
 		ports = append(ports, corev1.ServicePort{
 			Name:       PortNameBus,
-			Port:       int32(PortClusterBus),
-			TargetPort: intstr.FromInt(PortClusterBus),
+			Port:       MemberBusPort(tls),
+			TargetPort: intstr.FromInt32(MemberBusPort(tls)),
 			Protocol:   corev1.ProtocolTCP,
 		})
 	}

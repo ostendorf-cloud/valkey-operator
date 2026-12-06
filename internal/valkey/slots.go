@@ -60,10 +60,6 @@ func PlanReshard(current, desired int32) ([]SlotMove, error) {
 	if err != nil {
 		return nil, fmt.Errorf("plan reshard: current: %w", err)
 	}
-	desiredRanges, err := SlotRanges(desired)
-	if err != nil {
-		return nil, fmt.Errorf("plan reshard: desired: %w", err)
-	}
 
 	// owner[slot] is the shard that holds it now, which makes the overlap between the two
 	// layouts explicit instead of arithmetic that has to be re-derived to be checked.
@@ -71,6 +67,39 @@ func PlanReshard(current, desired int32) ([]SlotMove, error) {
 	for shard, slots := range currentRanges {
 		for slot := slots.From; slot <= slots.To; slot++ {
 			owner[slot] = int32(shard)
+		}
+	}
+
+	moves, err := PlanSlotMoves(owner, desired)
+	if err != nil {
+		return nil, fmt.Errorf("plan reshard: %w", err)
+	}
+	return moves, nil
+}
+
+// Unassigned marks a slot that no shard serves in an owner table.
+const Unassigned int32 = -1
+
+// PlanSlotMoves works out the moves that turn a live assignment into the layout of desired shards.
+//
+// owner holds the shard serving each of the 16384 slots, or Unassigned. Reading the live owner
+// of every slot, rather than assuming the layout of some earlier shard count, is what lets a
+// reshard that was interrupted halfway resume: a slot already on its target is not in the plan,
+// and one that is still on its source is.
+//
+// An unassigned slot is an error. Its keys are not anywhere a move could take them from, and
+// claiming it is a repair decision, not part of a reshard.
+func PlanSlotMoves(owner []int32, desired int32) ([]SlotMove, error) {
+	if len(owner) != TotalSlots {
+		return nil, fmt.Errorf("plan slot moves: owner table has %d slots, want %d", len(owner), TotalSlots)
+	}
+	desiredRanges, err := SlotRanges(desired)
+	if err != nil {
+		return nil, fmt.Errorf("plan slot moves: desired: %w", err)
+	}
+	for slot, shard := range owner {
+		if shard == Unassigned {
+			return nil, fmt.Errorf("plan slot moves: slot %d is not assigned", slot)
 		}
 	}
 

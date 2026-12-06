@@ -49,6 +49,21 @@ const (
 // ClusterBusPort is the port the cluster bus listens on for a given client port.
 func ClusterBusPort(clientPort int) int { return clientPort + clusterBusOffset }
 
+// MemberBusPort is the cluster bus port of a member. With tls-cluster on, which the rendered
+// configuration sets whenever TLS is on in cluster mode, the bus is derived from the TLS port.
+// Checked against src/cluster_legacy.c: defaultClientPort() returns tls_port under tls-cluster and
+// clusterInitLast listens on cluster_port when set, else defaultClientPort() + CLUSTER_PORT_INCR.
+// The configuration sets no cluster-port, so the bus is 16380 with TLS and 16379 without.
+//
+// It returns an int32, the type of a container and a Service port, from constants so the
+// conversion is checked at compile time.
+func MemberBusPort(tls bool) int32 {
+	if tls {
+		return PortClientTLS + clusterBusOffset
+	}
+	return PortClusterBus
+}
+
 // reservedDirectives are the valkey.conf keys the operator derives from the spec. Letting a user
 // override one would mean the rendered configuration no longer matches the Kubernetes objects
 // around it, so an override is rejected instead of silently dropped.

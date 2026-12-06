@@ -30,6 +30,12 @@ var (
 	// errTLSPending is a certificate that does not exist yet. Nothing is wrong, the issuer has
 	// not finished, and the members are not up either.
 	errTLSPending = errors.New("certificate not issued yet")
+	// errSlotsIncomplete is a formed cluster with slots nobody serves. The operator does not
+	// claim them on its own, because their keys may still exist on a member that is gone.
+	errSlotsIncomplete = errors.New("slots not served")
+	// errScaleInBlocked is a shard that is due for removal but whose slots cannot be drained.
+	// Removing it anyway drops keys, which takes spec.allowDataLossOnScaleIn.
+	errScaleInBlocked = errors.New("scale in blocked")
 )
 
 // reasonFor maps an error onto the condition reason it should be reported under.
@@ -49,6 +55,10 @@ func reasonFor(err error) string {
 		return ReasonSentinelDisagrees
 	case errors.Is(err, errTLSPending):
 		return ReasonProgressing
+	case errors.Is(err, errSlotsIncomplete):
+		return ReasonSlotsIncomplete
+	case errors.Is(err, errScaleInBlocked):
+		return ReasonScaleInBlocked
 	case meta.IsNoMatchError(err):
 		return ReasonCRDMissing
 	default:

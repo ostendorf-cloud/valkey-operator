@@ -94,6 +94,16 @@ func TestCommands(t *testing.T) {
 			want: []string{"CLUSTER", "REPLICATE", "07c37df"},
 		},
 		{
+			name: "cluster failover runs the coordinated form",
+			got:  cmdClusterFailover(),
+			want: []string{"CLUSTER", "FAILOVER"},
+		},
+		{
+			name: "cluster forget",
+			got:  cmdClusterForget("07c37df"),
+			want: []string{"CLUSTER", "FORGET", "07c37df"},
+		},
+		{
 			name: "cluster addslotsrange",
 			got:  cmdClusterAddSlotsRange(0, 5460),
 			want: []string{"CLUSTER", "ADDSLOTSRANGE", "0", "5460"},

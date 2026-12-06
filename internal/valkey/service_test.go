@@ -63,16 +63,29 @@ func TestHeadlessServiceClusterBus(t *testing.T) {
 }
 
 func TestHeadlessServiceClusterBusPortNumber(t *testing.T) {
-	svc := HeadlessService("cache", "data", TopologyCluster, false, nil)
-	for _, port := range svc.Spec.Ports {
-		if port.Name == PortNameBus {
-			if port.Port != 16379 {
-				t.Errorf("cluster bus port = %d, want 16379", port.Port)
-			}
-			return
-		}
+	// With tls-cluster the bus is the TLS port plus 10000.
+	tests := []struct {
+		name string
+		tls  bool
+		want int32
+	}{
+		{name: "plain", want: 16379},
+		{name: "tls", tls: true, want: 16380},
 	}
-	t.Fatal("no cluster bus port")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := HeadlessService("cache", "data", TopologyCluster, tt.tls, nil)
+			for _, port := range svc.Spec.Ports {
+				if port.Name == PortNameBus {
+					if port.Port != tt.want || port.TargetPort.IntValue() != int(tt.want) {
+						t.Errorf("cluster bus port = %d target %v, want %d", port.Port, port.TargetPort, tt.want)
+					}
+					return
+				}
+			}
+			t.Fatal("no cluster bus port")
+		})
+	}
 }
 
 func TestClientServiceSelectsThePrimaryOutsideClusterMode(t *testing.T) {

@@ -68,6 +68,7 @@ const (
 	ReasonSentinelDisagrees = "SentinelDisagrees"
 	ReasonSlotsIncomplete   = "SlotsIncomplete"
 	ReasonReshardPending    = "ReshardPending"
+	ReasonScaleInBlocked    = "ScaleInBlocked"
 	ReasonUpgrading         = "Upgrading"
 	ReasonDowngradeRefused  = "DowngradeRefused"
 	ReasonInvalidSpec       = "InvalidSpec"

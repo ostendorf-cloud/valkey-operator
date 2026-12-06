@@ -75,6 +75,9 @@ func TestManagerRoleGrantsWhatTheControllersUse(t *testing.T) {
 		{"valkey.ostendorf.cloud", "valkeystandalones", all},
 		{"valkey.ostendorf.cloud", "valkeystandalones/status", []string{"get", "update", "patch"}},
 		{"valkey.ostendorf.cloud", "valkeystandalones/finalizers", []string{"update"}},
+		{"valkey.ostendorf.cloud", "valkeyclusters", all},
+		{"valkey.ostendorf.cloud", "valkeyclusters/status", []string{"get", "update", "patch"}},
+		{"valkey.ostendorf.cloud", "valkeyclusters/finalizers", []string{"update"}},
 		{"authentication.k8s.io", "tokenreviews", []string{"create"}},
 		{"authorization.k8s.io", "subjectaccessreviews", []string{"create"}},
 	}

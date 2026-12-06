@@ -3,7 +3,10 @@
 
 package valkey
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestNormaliseRole(t *testing.T) {
 	tests := map[string]Role{
@@ -280,6 +283,37 @@ func TestParseClusterNodes(t *testing.T) {
 	}
 }
 
+func TestParseClusterNodesOpenSlots(t *testing.T) {
+	// The CLUSTER NODES documentation: [slot->-target] for a migrating slot and [slot-<-source]
+	// for an importing one, on the myself line.
+	raw := `07c37df 10.1.0.1:6379@16379 myself,master - 0 1 1 connected 0-5460 [93->-67ed2db] [5470-<-292f8b3]
+67ed2db 10.1.0.2:6379@16379 master - 0 1 2 connected 5461-10922
+`
+
+	nodes, err := ParseClusterNodes(raw)
+	if err != nil {
+		t.Fatalf("ParseClusterNodes() unexpected error: %v", err)
+	}
+
+	want := []OpenSlot{
+		{Slot: 93, Peer: "67ed2db"},
+		{Slot: 5470, Peer: "292f8b3", Importing: true},
+	}
+	if !slices.Equal(nodes[0].Open, want) {
+		t.Errorf("Open = %+v, want %+v", nodes[0].Open, want)
+	}
+	if len(nodes[1].Open) != 0 {
+		t.Errorf("peer Open = %+v, want none", nodes[1].Open)
+	}
+
+	for _, bad := range []string{"[93]", "[x->-67ed2db]", "[93->-]"} {
+		line := "07c37df 10.1.0.1:6379@16379 myself,master - 0 1 1 connected 0-5460 " + bad + "\n"
+		if _, err := ParseClusterNodes(line); err == nil {
+			t.Errorf("ParseClusterNodes(%q) = nil, want an error", bad)
+		}
+	}
+}
+
 func TestParseClusterNodesDetectsMigration(t *testing.T) {
 	// A slot being imported or migrated means a reshard is in flight. Starting a second one
 	// would move the same data twice.
@@ -325,8 +359,26 @@ func TestParseClusterNodesMarksFailing(t *testing.T) {
 	if !nodes[0].Failing {
 		t.Error("Failing = false, want true")
 	}
+	if !nodes[0].Failed {
+		t.Error("Failed = false, want true for the fail flag")
+	}
 	if nodes[0].LinkUp {
 		t.Error("LinkUp = true, want false for a disconnected node")
+	}
+}
+
+func TestParseClusterNodesSeparatesSuspectedFromFailed(t *testing.T) {
+	raw := "67ed2db 10.1.0.2:6379@16379 master,fail? - 0 1 2 disconnected\n"
+
+	nodes, err := ParseClusterNodes(raw)
+	if err != nil {
+		t.Fatalf("ParseClusterNodes() unexpected error: %v", err)
+	}
+	if !nodes[0].Failing {
+		t.Error("Failing = false, want true for fail?")
+	}
+	if nodes[0].Failed {
+		t.Error("Failed = true, want false: fail? is not confirmed")
 	}
 }
 

@@ -55,6 +55,9 @@ type fakeCluster struct {
 	Met               []string
 	SlotsAdded        []string
 	Replicated        []string
+	// ClusterFailedOver records the replicas asked to take over their primary.
+	ClusterFailedOver []string
+	Forgotten         []string
 	SlotOps           []string
 	Migrated          []string
 	ACLUsers          []string
@@ -227,6 +230,20 @@ func (a *fakeAdmin) ClusterReplicate(_ context.Context, primaryID string) error 
 	a.cluster.mu.Lock()
 	defer a.cluster.mu.Unlock()
 	a.cluster.Replicated = append(a.cluster.Replicated, a.pod+"->"+primaryID)
+	return nil
+}
+
+func (a *fakeAdmin) ClusterFailover(context.Context) error {
+	a.cluster.mu.Lock()
+	defer a.cluster.mu.Unlock()
+	a.cluster.ClusterFailedOver = append(a.cluster.ClusterFailedOver, a.pod)
+	return nil
+}
+
+func (a *fakeAdmin) ClusterForget(_ context.Context, nodeID string) error {
+	a.cluster.mu.Lock()
+	defer a.cluster.mu.Unlock()
+	a.cluster.Forgotten = append(a.cluster.Forgotten, a.pod+"->"+nodeID)
 	return nil
 }
 
