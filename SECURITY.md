@@ -29,7 +29,6 @@ Do not open a public issue for a vulnerability that is not yet patched.
 
 ## What to expect
 
-- An acknowledgement within 7 days.
-- The fix is prepared in a private advisory or on a private branch.
+- An acknowledgement of the report.
 - No public issue opened before a fix is available.
 - Credit in the fix's changelog entry once resolved, if you want to be credited.
