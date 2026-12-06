@@ -761,6 +761,7 @@ var _ = Describe("ValkeyStandalone controller", func() {
 				Retain:   7,
 				S3: &valkeyv1alpha1.S3Spec{
 					Bucket:               "backups",
+					Prefix:               "valkey/" + name,
 					CredentialsSecretRef: corev1.LocalObjectReference{Name: "s3-creds"},
 				},
 			}
@@ -882,6 +883,41 @@ var _ = Describe("ValkeyStandalone controller", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("s3 is required when backups are enabled"))
 		})
+
+		DescribeTable("validates the destination of a backup",
+			func(prefix, endpoint, wantErr string) {
+				instance := &valkeyv1alpha1.ValkeyStandalone{
+					ObjectMeta: metav1.ObjectMeta{Name: "destination", Namespace: namespace},
+					Spec: valkeyv1alpha1.ValkeyStandaloneSpec{
+						ValkeyCommonSpec: valkeyv1alpha1.ValkeyCommonSpec{
+							Version: "9.1",
+							Backup: valkeyv1alpha1.BackupSpec{
+								Enabled: true,
+								S3: &valkeyv1alpha1.S3Spec{
+									Bucket:               "backups",
+									Prefix:               prefix,
+									Endpoint:             endpoint,
+									CredentialsSecretRef: corev1.LocalObjectReference{Name: "s3-creds"},
+								},
+							},
+						},
+					},
+				}
+
+				err := k8sClient.Create(ctx, instance)
+				if wantErr == "" {
+					Expect(err).NotTo(HaveOccurred())
+					return
+				}
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring(wantErr))
+			},
+			Entry("rejects an empty prefix", "", "", "s3.prefix is required when backups are enabled"),
+			Entry("rejects an http endpoint", "valkey/cache", "http://minio:9000",
+				"s3.endpoint must use https://"),
+			Entry("accepts an https endpoint", "valkey/cache", "https://minio:9000", ""),
+			Entry("accepts AWS S3 without an endpoint", "valkey/cache", "", ""),
+		)
 	})
 
 	Context("when the resource is being deleted", func() {

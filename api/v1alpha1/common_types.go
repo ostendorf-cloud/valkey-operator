@@ -177,11 +177,13 @@ type S3Spec struct {
 	// +optional
 	Region string `json:"region,omitempty"`
 
-	// endpoint for an S3 compatible service. Empty targets AWS S3.
+	// endpoint for an S3 compatible service. Empty targets AWS S3. A backup requires https://,
+	// because a snapshot holds the whole dataset.
 	// +optional
 	Endpoint string `json:"endpoint,omitempty"`
 
 	// prefix placed in front of every object key, so one bucket can hold several instances.
+	// A backup requires one, because retention prunes under it.
 	// +optional
 	Prefix string `json:"prefix,omitempty"`
 
@@ -193,6 +195,8 @@ type S3Spec struct {
 // BackupSpec schedules snapshots to object storage. The operator runs BGSAVE on a replica where
 // one exists, so a backup does not stall writes on the primary.
 // +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.s3)",message="s3 is required when backups are enabled"
+// +kubebuilder:validation:XValidation:rule="!self.enabled || !has(self.s3) || (has(self.s3.prefix) && size(self.s3.prefix) > 0)",message="s3.prefix is required when backups are enabled, retention prunes under it"
+// +kubebuilder:validation:XValidation:rule="!has(self.s3) || !has(self.s3.endpoint) || size(self.s3.endpoint) == 0 || self.s3.endpoint.lowerAscii().startsWith('https://')",message="s3.endpoint must use https://, snapshots must not travel in clear"
 type BackupSpec struct {
 	// enabled installs the backup CronJob.
 	// +optional
@@ -205,7 +209,9 @@ type BackupSpec struct {
 	Schedule string `json:"schedule,omitempty"`
 
 	// retain is how many snapshots are kept. Older ones are deleted after a successful run, never
-	// before, so a failing backup cannot prune the last good snapshot.
+	// before, so a failing backup cannot prune the last good snapshot. Only timestamped snapshots
+	// directly under the schedule's own prefix count and are pruned. Named snapshots, shard
+	// sub prefixes and foreign objects are left alone.
 	// +optional
 	// +kubebuilder:default=7
 	// +kubebuilder:validation:Minimum=1
@@ -350,7 +356,8 @@ type ValkeyCommonSpec struct {
 	Version string `json:"version"`
 
 	// image overrides the image the version would select. Set it for a mirror or a private
-	// registry, not to run a different version than spec.version claims.
+	// registry, not to run a different version than spec.version claims. The backup dump runs
+	// from this image and starts valkey-cli through /bin/sh, so the image must provide a shell.
 	// +optional
 	Image string `json:"image,omitempty"`
 

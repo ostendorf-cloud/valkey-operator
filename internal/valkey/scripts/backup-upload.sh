@@ -46,12 +46,18 @@ echo "uploaded s3://$BUCKET/$key"
 
 # Pruning happens only after a successful upload, so a failing backup can never delete the last
 # good snapshot.
+#
+# Only keys this schedule wrote are candidates: a timestamped name directly under its own prefix.
+# A key below a sub prefix such as shard-1/, a named snapshot-*.rdb and any foreign object in the
+# bucket never match, so retention cannot delete them. The timestamp sorts like the time, so the
+# oldest snapshot is the first in lexical order.
 list_prefix="${PREFIX:+${PREFIX%/}/}"
 keys="$(
   aws "$@" list-objects-v2 \
     --bucket "$BUCKET" \
     --prefix "$list_prefix" \
-    --query 'sort_by(Contents,&LastModified)[].Key' \
+    --delimiter / \
+    --query 'Contents[].Key' \
     --output text 2>/dev/null || true
 )"
 
@@ -59,14 +65,37 @@ if [ -z "$keys" ] || [ "$keys" = "None" ]; then
   exit 0
 fi
 
-total="$(printf '%s\n' "$keys" | tr '\t' '\n' | grep -c '.' || true)"
+# The prefix is cut off in the shell and not matched as a pattern, so a dot or a bracket in it is
+# a literal character.
+is_snapshot() {
+  case "$1" in
+    "$list_prefix"*)
+      printf '%s\n' "${1#"$list_prefix"}" | grep -Eq '^[0-9]{8}T[0-9]{6}Z\.rdb$'
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+candidates="$(
+  printf '%s\n' "$keys" | tr '\t' '\n' | while read -r key; do
+    if is_snapshot "$key"; then
+      printf '%s\n' "$key"
+    fi
+  done | sort
+)"
+
+if [ -z "$candidates" ]; then
+  exit 0
+fi
+
+total="$(printf '%s\n' "$candidates" | grep -c '.' || true)"
 surplus="$((total - RETAIN))"
 if [ "$surplus" -le 0 ]; then
   echo "keeping $total snapshots, retention is $RETAIN"
   exit 0
 fi
 
-printf '%s\n' "$keys" | tr '\t' '\n' | head -n "$surplus" | while read -r old; do
+printf '%s\n' "$candidates" | head -n "$surplus" | while read -r old; do
   [ -n "$old" ] || continue
   echo "pruning s3://$BUCKET/$old"
   aws "$@" delete-object --bucket "$BUCKET" --key "$old" >/dev/null

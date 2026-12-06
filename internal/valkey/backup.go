@@ -36,6 +36,13 @@ const (
 	volumeBackup  = "backup"
 )
 
+// dumpTLSScript starts valkey-cli with the CA from the TLS Secret when the Secret has one. The
+// arguments follow as "$@", after the name the shell takes as $0.
+const dumpTLSScript = `if [ -s ` + TLSDir + `/ca.crt ]; then
+  set -- "$@" --cacert ` + TLSDir + `/ca.crt
+fi
+exec valkey-cli "$@"`
+
 // Keys the credentials Secret has to carry. These are the aws CLI's own variable names, so a
 // Secret that already works with the CLI works here unchanged.
 const (
@@ -274,8 +281,14 @@ func (o BackupOptions) dumpContainer() corev1.Container {
 		"--rdb", backupDir + "/dump.rdb",
 		"--no-auth-warning",
 	}
+	command := []string{"valkey-cli"}
 	if o.TLS {
-		args = append(args, "--tls", "--cacert", TLSDir+"/ca.crt")
+		args = append(args, "--tls")
+		// A Secret from a public CA carries no ca.crt. The builder has no client to look, so the
+		// container checks at start: with the file it pins that CA, without it valkey-cli
+		// verifies against the system store. libvalkey (src/tls.c) calls
+		// SSL_CTX_set_default_verify_paths when neither a CA file nor a CA directory is set.
+		command = []string{"sh", "-c", dumpTLSScript, "valkey-cli"}
 		if o.RequireClientCerts {
 			args = append(args, "--cert", TLSDir+"/tls.crt", "--key", TLSDir+"/tls.key")
 		}
@@ -300,7 +313,7 @@ func (o BackupOptions) dumpContainer() corev1.Container {
 		Name:            "dump",
 		Image:           Image(o.Version, o.Image),
 		ImagePullPolicy: corev1.PullIfNotPresent,
-		Command:         []string{"valkey-cli"},
+		Command:         command,
 		Args:            args,
 		Env:             env,
 		VolumeMounts:    o.dumpMounts(),
