@@ -143,7 +143,7 @@ valkey-cli -h <member> -p <port> CLUSTER FORGET <removed-node-id>
 
 # On one remaining primary, for each unserved slot or range.
 valkey-cli -h <primary> -p <port> CLUSTER ADDSLOTS <slot> [<slot> ...]
-valkey-cli -h <primary> -p <port> CLUSTER ADDSLOTSRANGE <start-slot> <end-slot>
+valkey-cli -h <primary> -p <port> CLUSTER ADDSLOTSRANGE <start-slot> <end-slot> [<start-slot> <end-slot> ...]
 ```
 
 Add the TLS and authentication options your instance needs to every call.
@@ -155,6 +155,8 @@ Verified by reading Valkey 9.2.1, `src/cluster_legacy.c`:
   It refuses only the node itself and the own primary.
 - `clusterDelNode()` unassigns every slot the forgotten node owned.
 - `CLUSTER ADDSLOTS` refuses a slot that is still assigned, so it works only after the forget.
+- `CLUSTER ADDSLOTS` and `CLUSTER ADDSLOTSRANGE` assign the slots to the member that receives the call.
+  `ADDSLOTSRANGE` takes pairs of a start and an end slot.
 - `clusterUpdateState()` rebuilds `size` from the nodes table, so a forgotten primary no longer counts.
 
 Not tested end to end:
@@ -165,7 +167,6 @@ Not tested end to end:
 - Whether forgetting on every member within the ban keeps gossip from adding the node back is not verified.
 - `valkey-cli --cluster fix` for this case is not verified.
 - Other Valkey versions than 9.2.1 are not verified.
-- The command shapes above were not checked against valkey.io/commands.
 
 Sources: `markNodeAsFailingIfNeeded()`, `clusterUpdateState()` and `clusterDelNode()` in
 `src/cluster_legacy.c` of Valkey, and the cluster specification at
