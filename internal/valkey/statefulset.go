@@ -171,7 +171,7 @@ func (o MemberOptions) initContainers() []corev1.Container {
 func (o MemberOptions) containers() []corev1.Container {
 	containers := []corev1.Container{o.valkeyContainer()}
 	if o.Spec.Metrics.Enabled {
-		containers = append(containers, exporterContainer(o.Spec.Metrics))
+		containers = append(containers, o.exporterContainer())
 	}
 	return containers
 }
@@ -340,11 +340,70 @@ func dataClaim(spec valkeyv1alpha1.PersistenceSpec, labels map[string]string) co
 	}
 }
 
-func exporterContainer(spec valkeyv1alpha1.MetricsSpec) corev1.Container {
+// authSecret returns the Secret name and key holding the password, mirroring how the controller
+// resolves them: a referenced Secret, else the generated one, and the default key when unset.
+func (o MemberOptions) authSecret() (name, key string) {
+	key = o.Spec.Auth.PasswordKey
+	if key == "" {
+		key = "password"
+	}
+	if o.Spec.Auth.SecretRef != nil {
+		return o.Spec.Auth.SecretRef.Name, key
+	}
+	return AuthSecretName(o.Instance), key
+}
+
+// exporterContainer builds the redis_exporter sidecar.
+//
+// The variable names below come from the redis_exporter v1.94.0 README: REDIS_ADDR,
+// REDIS_PASSWORD, REDIS_EXPORTER_TLS_CA_CERT_FILE, REDIS_EXPORTER_TLS_CLIENT_CERT_FILE and
+// REDIS_EXPORTER_TLS_CLIENT_KEY_FILE. The exporter has no TLS switch: a rediss:// address turns it
+// on. The password stays in an environment variable that references the Secret, so it never
+// reaches the argument list.
+func (o MemberOptions) exporterContainer() corev1.Container {
+	spec := o.Spec.Metrics
+
+	var env []corev1.EnvVar
+	var mounts []corev1.VolumeMount
+
+	if o.Spec.TLS.Enabled {
+		// The serving certificate carries no localhost name, so the exporter dials the pod by the
+		// wildcard headless name the certificate does cover. Kubernetes expands $(POD_NAME) from
+		// the variable defined before it.
+		env = append(env,
+			corev1.EnvVar{
+				Name: "POD_NAME",
+				ValueFrom: &corev1.EnvVarSource{
+					FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"},
+				},
+			},
+			corev1.EnvVar{
+				Name: "REDIS_ADDR",
+				Value: "rediss://$(POD_NAME)." + HeadlessServiceName(o.Instance) + "." + o.Namespace +
+					".svc." + ClusterDomain + ":" + strconv.Itoa(PortClientTLS),
+			},
+			corev1.EnvVar{Name: "REDIS_EXPORTER_TLS_CA_CERT_FILE", Value: TLSDir + "/ca.crt"},
+		)
+		if o.Spec.TLS.RequireClientCerts {
+			env = append(env,
+				corev1.EnvVar{Name: "REDIS_EXPORTER_TLS_CLIENT_CERT_FILE", Value: TLSDir + "/tls.crt"},
+				corev1.EnvVar{Name: "REDIS_EXPORTER_TLS_CLIENT_KEY_FILE", Value: TLSDir + "/tls.key"},
+			)
+		}
+		mounts = append(mounts, corev1.VolumeMount{Name: volumeTLS, MountPath: TLSDir, ReadOnly: true})
+	}
+
+	if o.Spec.Auth.Enabled {
+		name, key := o.authSecret()
+		env = append(env, corev1.EnvVar{Name: "REDIS_PASSWORD", ValueFrom: secretRef(name, key)})
+	}
+
 	return corev1.Container{
 		Name:            containerExporter,
 		Image:           ExporterImage(spec.Image),
 		ImagePullPolicy: corev1.PullIfNotPresent,
+		Env:             env,
+		VolumeMounts:    mounts,
 		Ports: []corev1.ContainerPort{{
 			Name:          PortNameExporter,
 			ContainerPort: int32(PortExporter),
