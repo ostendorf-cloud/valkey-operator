@@ -308,6 +308,7 @@ type PlacementSpec struct {
 // ingress only. It is not a default deny policy for the namespace.
 //
 // The policy needs a network plugin that enforces NetworkPolicy. Without one it has no effect.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.operator)",message="operator is required when the network policy is enabled"
 type NetworkPolicySpec struct {
 	// enabled creates the NetworkPolicy. Once it exists, only the peers named here, the members of
 	// the instance and the operator can reach the pods.
@@ -322,8 +323,9 @@ type NetworkPolicySpec struct {
 	Clients []networkingv1.NetworkPolicyPeer `json:"clients,omitempty"`
 
 	// operator selects the operator pods, which need the client port and the sentinel port to
-	// manage the instance. Empty selects pods labelled app.kubernetes.io/name=valkey-operator in
-	// any namespace. Set it when the operator runs under other labels.
+	// manage the instance. Required while the policy is enabled, because a default selector would
+	// have to match by label alone and so admit any pod with that label. Give a namespaceSelector
+	// together with a podSelector, so only the operator's own pods match.
 	// +optional
 	Operator *networkingv1.NetworkPolicyPeer `json:"operator,omitempty"`
 

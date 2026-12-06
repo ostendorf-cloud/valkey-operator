@@ -506,8 +506,9 @@ spec:
                   operator:
                     description: |-
                       operator selects the operator pods, which need the client port and the sentinel port to
-                      manage the instance. Empty selects pods labelled app.kubernetes.io/name=valkey-operator in
-                      any namespace. Set it when the operator runs under other labels.
+                      manage the instance. Required while the policy is enabled, because a default selector would
+                      have to match by label alone and so admit any pod with that label. Give a namespaceSelector
+                      together with a podSelector, so only the operator's own pods match.
                     properties:
                       ipBlock:
                         description: |-
@@ -637,6 +638,9 @@ spec:
                         x-kubernetes-map-type: atomic
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: operator is required when the network policy is enabled
+                  rule: '!self.enabled || has(self.operator)'
               persistence:
                 description: persistence decides whether data survives a reschedule.
                 properties:
