@@ -96,7 +96,8 @@ func envTestBinaryDir() string {
 }
 
 // envTestVersion is the control plane these tests run against, matching ENVTEST_K8S_VERSION in the
-// Taskfile. Bumped deliberately, in step with the client-go and apimachinery versions in go.mod.
+// Taskfile. Bumped deliberately, to a release setup-envtest provides. It does not have to match
+// the client-go and apimachinery versions in go.mod.
 const envTestVersion = "1.36.2"
 
 // envTestVersionPattern is what an override has to look like to be used at all.
