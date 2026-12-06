@@ -190,6 +190,9 @@ type Node struct {
 	Myself bool
 	// Failing is true when the node is marked fail or fail?.
 	Failing bool
+	// Failed is true only for the fail flag. The CLUSTER NODES documentation separates it from
+	// fail?, which is one node's suspicion that a majority has not confirmed.
+	Failed bool
 	// Handshake is true while the node is still being introduced. Such an entry carries a
 	// random id rather than the node's own, so it can only be recognised by its address, and a
 	// second CLUSTER MEET while it is in this state restarts the introduction instead of
@@ -262,7 +265,9 @@ func ParseClusterNodes(raw string) ([]Node, error) {
 				node.Role = RolePrimary
 			case "slave", "replica":
 				node.Role = RoleReplica
-			case "fail", "fail?":
+			case "fail":
+				node.Failing, node.Failed = true, true
+			case "fail?":
 				node.Failing = true
 			case "handshake":
 				node.Handshake = true

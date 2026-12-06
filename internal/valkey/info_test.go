@@ -359,8 +359,26 @@ func TestParseClusterNodesMarksFailing(t *testing.T) {
 	if !nodes[0].Failing {
 		t.Error("Failing = false, want true")
 	}
+	if !nodes[0].Failed {
+		t.Error("Failed = false, want true for the fail flag")
+	}
 	if nodes[0].LinkUp {
 		t.Error("LinkUp = true, want false for a disconnected node")
+	}
+}
+
+func TestParseClusterNodesSeparatesSuspectedFromFailed(t *testing.T) {
+	raw := "67ed2db 10.1.0.2:6379@16379 master,fail? - 0 1 2 disconnected\n"
+
+	nodes, err := ParseClusterNodes(raw)
+	if err != nil {
+		t.Fatalf("ParseClusterNodes() unexpected error: %v", err)
+	}
+	if !nodes[0].Failing {
+		t.Error("Failing = false, want true for fail?")
+	}
+	if nodes[0].Failed {
+		t.Error("Failed = true, want false: fail? is not confirmed")
 	}
 }
 
