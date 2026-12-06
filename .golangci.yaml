@@ -2,6 +2,9 @@ version: "2"
 
 run:
   allow-parallel-runners: true
+  # test/e2e sits behind this tag, so without it the linters and the formatters skip the suite.
+  build-tags:
+    - e2e
 
 linters:
   default: none

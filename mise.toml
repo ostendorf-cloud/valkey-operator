@@ -31,6 +31,10 @@ yq = "4.54.3"
 # Not in the registry, so the generic GitHub release backend pins it. The chart:test task
 # finds its binary in the install directory and runs it directly.
 "github:helm-unittest/helm-unittest" = "1.3.0"
+# The e2e target creates its cluster with kind. The suite runs valkey-cli in the member pods
+# through kubectl exec, because the client-go exec transport needs a module go.mod does not carry.
+kind = "0.33.0"
+kubectl = "1.37.3"
 # addlicense has no short name in the mise registry. It is the one entry here
 # that needs the explicit aqua backend prefix to resolve.
 "aqua:google/addlicense" = "1.2.0"
