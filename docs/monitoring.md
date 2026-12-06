@@ -95,6 +95,9 @@ Two reasons are defined and no code path sets them in this version.
 - `QuorumLost`
 - `BackupFailed`
 
+The condition type `PersistenceReady` is defined in the API as well.
+No code path sets it, so it never appears in the conditions.
+
 A failing backup shows in the CronJob and its Jobs.
 Read them with `kubectl get cronjob,job`.
 
