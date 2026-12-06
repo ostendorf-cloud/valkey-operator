@@ -6,6 +6,8 @@ package controller
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
+	"log/slog"
 
 	"github.com/ostendorf-cloud/valkey-operator/internal/client"
 	"github.com/ostendorf-cloud/valkey-operator/internal/valkey"
@@ -66,6 +68,25 @@ type dialOptions struct {
 	Port     int
 	Password string
 	TLS      *tls.Config
+}
+
+// String keeps the password out of %v and %s, and so out of a log line that formats the value.
+func (o dialOptions) String() string {
+	return fmt.Sprintf("dialOptions{Host:%s Port:%d Password:%s TLS:%t}",
+		o.Host, o.Port, secretValue(o.Password), o.TLS != nil)
+}
+
+// GoString keeps the password out of %#v.
+func (o dialOptions) GoString() string { return o.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (o dialOptions) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("host", o.Host),
+		slog.Int("port", o.Port),
+		slog.String("password", secretValue(o.Password)),
+		slog.Bool("tls", o.TLS != nil),
+	)
 }
 
 // dialer opens an admin connection. A field rather than a direct call, so a test supplies a fake

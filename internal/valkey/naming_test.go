@@ -102,6 +102,19 @@ func TestObjectNamesAreDistinctWithinAKind(t *testing.T) {
 	}
 }
 
+func TestUserSecretNameSeparatesValkeyUsers(t *testing.T) {
+	// Two ValkeyUsers for the username app on different instances are two objects with two
+	// names. Their generated Secrets must not share one.
+	first := UserSecretName("cache-app")
+	second := UserSecretName("queue-app")
+	if first == second {
+		t.Errorf("two ValkeyUsers resolve to the same secret %q", first)
+	}
+	if first != "cache-app-valkey-user" {
+		t.Errorf("UserSecretName(cache-app) = %q, want cache-app-valkey-user", first)
+	}
+}
+
 func TestClientServiceKeepsTheResourceName(t *testing.T) {
 	// Applications connect to the resource name, so it has to stay the plain name.
 	if got := ClientServiceName("cache"); got != "cache" {

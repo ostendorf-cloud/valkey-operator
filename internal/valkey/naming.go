@@ -58,6 +58,10 @@ const (
 	appName   = "valkey"
 )
 
+// ManagedByValue is the value of LabelManagedBy on every object the operator creates. The manager
+// selects the Secrets it caches by it.
+const ManagedByValue = managedBy
+
 // SelectorLabels are the labels a Service or a StatefulSet selector matches on. They deliberately
 // exclude the version, because a selector that changes on every upgrade would orphan the pods it
 // was meant to keep.
@@ -174,8 +178,10 @@ const MaxSnapshotRequest = 16
 
 var snapshotRequest = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
-// UserSecretName holds a generated ValkeyUser password.
-func UserSecretName(user string) string { return user + "-valkey-user" }
+// UserSecretName holds a generated ValkeyUser password. It takes the name of the ValkeyUser
+// object and never the username inside it: two ValkeyUsers on different instances may carry the
+// same username, and the object name is what is unique within a namespace.
+func UserSecretName(valkeyUser string) string { return valkeyUser + "-valkey-user" }
 
 // PodFQDN is the in cluster DNS name of one member, which is what replicaof and the sentinel
 // monitor directive have to be given. A short name resolves differently depending on the client
