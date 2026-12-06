@@ -21,7 +21,7 @@ gitleaks = "8.30.1"
 # internal/valkey/scripts holds the backup and restore scripts, so the shell gets a linter
 # and a formatter, both pinned.
 shellcheck = "0.12.0"
-shfmt = "3.14.1"
+shfmt = "3.15.0"
 # The chart tools. Helm is on 3, the major the chart suites were written and run with.
 helm = "3.22.1"
 # Fetches its schemas over the network, so only the CI job runs it.
