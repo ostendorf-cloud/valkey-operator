@@ -6,6 +6,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,8 @@ type sentinelFixture struct {
 	reconciler *ValkeySentinelReconciler
 	instance   *valkeyv1alpha1.ValkeySentinel
 	status     *valkeyv1alpha1.ValkeySentinelStatus
+	// blocked is what the last observe reported as holding the instance back, empty when whole.
+	blocked string
 }
 
 type sentinelFixtureOptions struct {
@@ -112,7 +115,9 @@ func (f *sentinelFixture) observe(t *testing.T) (bool, error) {
 	t.Helper()
 
 	in := newInstance(f.instance, valkey.TopologySentinel, f.instance.Spec.ValkeyCommonSpec, f.instance.Spec.Replicas)
-	return f.reconciler.observeTopology(context.Background(), f.instance, f.status, credentials{}, in)
+	blocked, err := f.reconciler.observeTopology(context.Background(), f.instance, f.status, credentials{}, in)
+	f.blocked = blocked
+	return blocked == "", err
 }
 
 func (f *sentinelFixture) roleOf(t *testing.T, ordinal string) (string, bool) {
@@ -595,5 +600,186 @@ func TestObserveTopologyShowsNothingBeforeAMemberIsUp(t *testing.T) {
 	}
 	if ready || fixture.status.Primary != "" || fixture.status.ReadySentinels != 0 || fixture.status.QuorumReachable {
 		t.Errorf("ready %v, status %+v, want an empty report", ready, fixture.status)
+	}
+}
+
+func TestObserveTopologyNamesTheCheckThatHoldsItBack(t *testing.T) {
+	t.Parallel()
+
+	cache0 := valkey.PodFQDN("cache-0", "cache-headless", "data")
+	cache1 := valkey.PodFQDN("cache-1", "cache-headless", "data")
+	cache2 := valkey.PodFQDN("cache-2", "cache-headless", "data")
+
+	tests := []struct {
+		name  string
+		setup func() (*fakeCluster, sentinelFixtureOptions)
+		prep  func(*testing.T, *sentinelFixture)
+		want  string
+	}{
+		{
+			name: "whole instance",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				return cluster, sentinelFixtureOptions{}
+			},
+			want: "",
+		},
+		{
+			name: "member StatefulSet missing",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				return newFakeCluster(), sentinelFixtureOptions{}
+			},
+			prep: func(t *testing.T, f *sentinelFixture) {
+				set := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: valkey.MembersName("cache"), Namespace: "data"}}
+				if err := f.reconciler.Delete(context.Background(), set); err != nil {
+					t.Fatalf("delete statefulset: %v", err)
+				}
+			},
+			want: "StatefulSet does not exist",
+		},
+		{
+			name: "no member pod ready",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				return newFakeCluster(), sentinelFixtureOptions{ReadyMembers: int32Ptr(0)}
+			},
+			want: "no member pod is ready",
+		},
+		{
+			name: "members not formed yet",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster := newFakeCluster()
+				for _, name := range []string{"cache-0", "cache-1", "cache-2"} {
+					cluster.set(name, primary(0, "9.1.0"))
+				}
+				setSentinels(cluster, valkey.SentinelPrimary{Host: cache0, Port: 6379, Flags: "master"})
+				return cluster, sentinelFixtureOptions{}
+			},
+			want: "being formed",
+		},
+		{
+			name: "no member is primary",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster := newFakeCluster()
+				cluster.set("cache-0", &fakeMember{DialError: errUnreachableForTest})
+				cluster.set("cache-1", replica(cache0, 100, false, "9.1.0"))
+				cluster.set("cache-2", replica(cache0, 99, false, "9.1.0"))
+				setSentinels(cluster, valkey.SentinelPrimary{Host: cache0, Port: 6379, Flags: "master,s_down"})
+				return cluster, sentinelFixtureOptions{Previous: "cache-0"}
+			},
+			want: "no member reports the primary role",
+		},
+		{
+			name: "member unreachable",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				cluster.set("cache-2", &fakeMember{DialError: errUnreachableForTest})
+				return cluster, sentinelFixtureOptions{}
+			},
+			want: "[cache-2] did not answer",
+		},
+		{
+			name: "StatefulSet ready replicas below spec",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				return cluster, sentinelFixtureOptions{ReadyMembers: int32Ptr(2)}
+			},
+			want: "StatefulSet reports 2 of 3 pods ready",
+		},
+		{
+			name: "replica not in sync",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				cluster.set("cache-2", replica(cache0, 100, false, "9.1.0"))
+				return cluster, sentinelFixtureOptions{}
+			},
+			want: "1 of 2 replicas are in sync",
+		},
+		{
+			name: "sentinel quorum not reachable",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				return cluster, sentinelFixtureOptions{ReadySentinels: int32Ptr(1)}
+			},
+			want: "1 sentinels are ready, a quorum needs 2",
+		},
+		{
+			name: "sentinels name another member",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				eachSentinel(cluster, func(m *fakeMember) { m.SentinelView.Host = cache2 })
+				return cluster, sentinelFixtureOptions{}
+			},
+			want: "sentinels say " + cache2 + ":6379 flags \"master\"",
+		},
+		{
+			name: "no sentinel answers",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				eachSentinel(cluster, func(m *fakeMember) { m.DialError = errUnreachableForTest })
+				return cluster, sentinelFixtureOptions{}
+			},
+			want: "none of 3 sentinels answered",
+		},
+		{
+			name: "rollout in progress",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster, _ := formed(0)
+				return cluster, sentinelFixtureOptions{Outdated: map[string]bool{"cache-1": true}}
+			},
+			want: "rollout to the current revision is in progress",
+		},
+		{
+			name: "split with sentinels unsettled",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster := promotedDuringFailover()
+				setSentinels(cluster, valkey.SentinelPrimary{Host: cache1, Port: 6379, Flags: "master,failover_in_progress"})
+				return cluster, sentinelFixtureOptions{Previous: "cache-0"}
+			},
+			want: "sentinels are not settled",
+		},
+		{
+			name: "split with a sentinel silent",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster := promotedDuringFailover()
+				setSentinels(cluster, valkey.SentinelPrimary{Host: cache1, Port: 6379, Flags: "master"})
+				cluster.members["cache-sentinel-0"].DialError = errUnreachableForTest
+				return cluster, sentinelFixtureOptions{Previous: "cache-0"}
+			},
+			want: "only 2 of 3 sentinels answered",
+		},
+		{
+			name: "split followed to the sentinels choice",
+			setup: func() (*fakeCluster, sentinelFixtureOptions) {
+				cluster := promotedDuringFailover()
+				setSentinels(cluster, valkey.SentinelPrimary{Host: cache1, Port: 6379, Flags: "master"})
+				return cluster, sentinelFixtureOptions{Previous: "cache-0"}
+			},
+			want: "repointing the others at cache-1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cluster, opts := tt.setup()
+			fixture := newSentinelFixture(t, cluster, opts)
+			if tt.prep != nil {
+				tt.prep(t, fixture)
+			}
+
+			ready, err := fixture.observe(t)
+			if err != nil {
+				t.Fatalf("observe: %v", err)
+			}
+			if tt.want == "" {
+				if !ready || fixture.blocked != "" {
+					t.Errorf("ready %v, blocked %q, want a whole instance", ready, fixture.blocked)
+				}
+				return
+			}
+			if ready || !strings.Contains(fixture.blocked, tt.want) {
+				t.Errorf("ready %v, blocked %q, want it to contain %q", ready, fixture.blocked, tt.want)
+			}
+		})
 	}
 }

@@ -75,7 +75,7 @@ The operator reads the members and not the status to decide what to do.
 | --- | --- | --- |
 | `Reconciled` | All | `Ready` is `True`. Nothing to do. |
 | `Progressing` | All | The operator is converging. Wait. Examples: a certificate is not issued yet, slots are being assigned or moved, or a user target has no password Secret yet. |
-| `WaitingForMembers` | All | Not every member is ready. The message gives the count. Check the pods and their events. |
+| `WaitingForMembers` | All | Not every member is ready. The message gives the count. A sentinel instance adds the check that holds `Ready` back after `held back by`, for example members that did not answer, replicas out of sync, a missing sentinel quorum, sentinels that name another primary than the members, or a rollout in progress. Check the pods and their events. |
 | `MembersUnreachable` | All | A member did not answer. Check the pod, its network policy and its TLS settings. |
 | `SplitPrimary` | Standalone, sentinel | Two members hold data and claim the primary role. The operator reports it and changes nothing. A person decides which member keeps its data. |
 | `SentinelDisagrees` | Sentinel | A handover cannot happen safely. The sentinels watch another member than the rollout targets, or too few are up. |
