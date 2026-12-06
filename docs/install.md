@@ -9,8 +9,7 @@ This page installs the manager and its CRDs with the Helm chart.
   The operator is tested against Kubernetes 1.36.2, the `ENVTEST_K8S_VERSION` in `Taskfile.yaml`.
   Older versions are not claimed.
 - The manager image `ghcr.io/ostendorf-cloud/valkey-operator`.
-  No release exists yet, so no tag exists yet.
-  The tag appears with the first release and matches the chart `appVersion`.
+  The chart value `image.tag` defaults to the chart `appVersion`.
 - Optional: cert-manager, for `spec.tls.issuerRef`.
 - Optional: the Prometheus operator CRDs, for `spec.metrics.serviceMonitor`.
 

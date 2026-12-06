@@ -31,7 +31,7 @@ The short name is `vksn`.
 | `status.readyReplicas` | Replicas in sync with that primary |
 | `status.readySentinels` | Sentinels that currently answer |
 | `status.quorumReachable` | Whether enough sentinels answer to start a failover |
-| `status.lastFailoverTime` | When sentinel last promoted a replica |
+| `status.lastFailoverTime` | When the operator last saw the primary change |
 | `status.sentinelPrimaryAddress` | The primary address the sentinels report |
 | `status.authSecretName` | The Secret that holds the password |
 | `status.conditions` | `Ready` and the other conditions, see [monitoring](monitoring.md) |

@@ -71,8 +71,9 @@ No pod restarts, because users are applied to the running members.
 - Sentinel processes hold no data users and get none.
 - `status.appliedToMembers` counts the members that carry the current ACL.
   In a cluster every node must carry it.
-- A member that restarts has no users until the next reconcile applies them again.
-  That takes seconds.
+- The users live in the running process, not in a file.
+  A member that restarts has no users until the next reconcile applies them again.
+  The events of a restarted pod wake the users of its target.
 - A ValkeyUser holds a finalizer.
   Deleting it runs `ACL DELUSER` on the members before the resource goes away.
 
