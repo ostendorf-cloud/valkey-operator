@@ -265,6 +265,13 @@ func electBootstrapPrimary(o observation) string {
 // It is written from the observation and never from an assumption, which means the Service follows
 // reality rather than the operator's intent.
 func labelPodRoles(ctx context.Context, c client.Client, namespace string, o observation) error {
+	// A member that does not answer is not in o.Members, so its label would otherwise survive
+	// the pass that promoted another member. Which role it has is unknown, so it keeps none of
+	// primary: the Service must not select it once it is Ready again.
+	if err := clearPrimaryLabels(ctx, c, namespace, o.Unreachable); err != nil {
+		return err
+	}
+
 	for _, member := range o.Members {
 		var pod corev1.Pod
 		key := client.ObjectKey{Namespace: namespace, Name: member.Name}
@@ -288,6 +295,58 @@ func labelPodRoles(ctx context.Context, c client.Client, namespace string, o obs
 		patched.Labels = valkey.PodRoleLabels(role, pod.Labels)
 		if err := c.Patch(ctx, patched, client.MergeFrom(&pod)); err != nil {
 			return fmt.Errorf("label pod %s: %w", key, err)
+		}
+	}
+
+	return nil
+}
+
+// clearSplitPrimaryLabels removes the primary role label from every pod while the members disagree
+// about who is primary, the unreachable ones included. keep is the one pod that may retain it, and
+// empty when no member is confirmed.
+//
+// A pod still labelled from an earlier pass would receive writes through the client Service that
+// the other primary never sees. Other labels stay, and nothing is chosen here: a split is
+// reported, not reconciled.
+func clearSplitPrimaryLabels(
+	ctx context.Context, c client.Client, namespace string, o observation, keep string,
+) error {
+	names := make([]string, 0, len(o.Members)+len(o.Unreachable))
+	for _, member := range o.Members {
+		if member.Name != keep {
+			names = append(names, member.Name)
+		}
+	}
+	for _, name := range o.Unreachable {
+		if name != keep {
+			names = append(names, name)
+		}
+	}
+
+	return clearPrimaryLabels(ctx, c, namespace, names)
+}
+
+// clearPrimaryLabels removes the primary role label from the named pods that carry it. Other
+// labels, including a replica role, stay as they are.
+func clearPrimaryLabels(ctx context.Context, c client.Client, namespace string, names []string) error {
+	for _, name := range names {
+		var pod corev1.Pod
+		key := client.ObjectKey{Namespace: namespace, Name: name}
+		if err := c.Get(ctx, key, &pod); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("get pod %s: %w", key, err)
+		}
+
+		if pod.Labels[valkey.LabelRole] != string(valkey.RolePrimary) {
+			continue
+		}
+
+		patched := pod.DeepCopy()
+		delete(patched.Labels, valkey.LabelRole)
+		if err := c.Patch(ctx, patched, client.MergeFrom(&pod)); err != nil {
+			return fmt.Errorf("unlabel pod %s: %w", key, err)
 		}
 	}
 

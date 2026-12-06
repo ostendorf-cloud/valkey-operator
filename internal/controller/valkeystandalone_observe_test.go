@@ -96,11 +96,11 @@ func (f *observeFixture) roleOf(t *testing.T, ordinal int) (string, bool) {
 	return role, ok
 }
 
-func TestObserveMembersLeavesThePodRolesAloneInASplit(t *testing.T) {
+func TestObserveMembersTakesThePrimaryLabelOffInASplit(t *testing.T) {
 	t.Parallel()
 
 	// Two members hold data and both claim the primary role. The client Service selects on the
-	// role label, so labelling both would send writes to both.
+	// role label, so a pod that kept it would receive writes the other primary never sees.
 	cluster := newFakeCluster()
 	cluster.set("cache-0", withData(primary(100, "9.1.0"), 12))
 	cluster.set("cache-1", withData(primary(90, "9.1.0"), 7))
@@ -118,14 +118,65 @@ func TestObserveMembersLeavesThePodRolesAloneInASplit(t *testing.T) {
 		t.Error("ready = true, want false in a split")
 	}
 
-	if role, _ := fixture.roleOf(t, 0); role != string(valkey.RolePrimary) {
-		t.Errorf("cache-0 role = %q, want the label it had before the pass", role)
+	if role, labelled := fixture.roleOf(t, 0); labelled {
+		t.Errorf("cache-0 role = %q, want the primary label removed", role)
 	}
 	if role, _ := fixture.roleOf(t, 1); role != string(valkey.RoleReplica) {
 		t.Errorf("cache-1 role = %q, want the label it had before the pass", role)
 	}
 	if fixture.status.Primary != "" {
 		t.Errorf("status primary = %q, want empty while no member is confirmed", fixture.status.Primary)
+	}
+}
+
+func TestObserveMembersLeavesNoPrimaryLabelAfterAFailoverAndASplit(t *testing.T) {
+	t.Parallel()
+
+	// The sequence the ADR describes. The primary is lost, a replica is promoted, and the old
+	// primary returns as its own primary. The client Service selects on the label, so any pod that
+	// still carries it after the last pass receives writes.
+	cache0 := valkey.PodFQDN("cache-0", "cache-headless", "data")
+
+	cluster := newFakeCluster()
+	cluster.set("cache-0", withData(primary(100, "9.1.0"), 12))
+	cluster.set("cache-1", replica(cache0, 100, true, "9.1.0"))
+
+	fixture := newObserveFixture(t, cluster, 2, nil, "")
+
+	if _, err := fixture.observe(t); err != nil {
+		t.Fatalf("pass 1: %v", err)
+	}
+	if role, _ := fixture.roleOf(t, 0); role != string(valkey.RolePrimary) {
+		t.Fatalf("pass 1: cache-0 role = %q, want primary", role)
+	}
+
+	gone := newFakeCluster()
+	gone.set("cache-0", &fakeMember{DialError: errUnreachableForTest})
+	gone.set("cache-1", withData(primary(100, "9.1.0"), 12))
+	fixture.reconciler.Dialer = gone.dialer()
+
+	if _, err := fixture.observe(t); err != nil {
+		t.Fatalf("pass 2: %v", err)
+	}
+	if role, _ := fixture.roleOf(t, 1); role != string(valkey.RolePrimary) {
+		t.Fatalf("pass 2: cache-1 role = %q, want primary", role)
+	}
+	if role, _ := fixture.roleOf(t, 0); role == string(valkey.RolePrimary) {
+		t.Errorf("pass 2: unreachable cache-0 still carries %q, want the label removed", role)
+	}
+
+	back := newFakeCluster()
+	back.set("cache-0", withData(primary(100, "9.1.0"), 12))
+	back.set("cache-1", withData(primary(100, "9.1.0"), 15))
+	fixture.reconciler.Dialer = back.dialer()
+
+	if _, err := fixture.observe(t); !errors.Is(err, errSplit) {
+		t.Fatalf("pass 3 error = %v, want errSplit", err)
+	}
+	for ordinal := range 2 {
+		if role, _ := fixture.roleOf(t, ordinal); role == string(valkey.RolePrimary) {
+			t.Errorf("pass 3: cache-%d carries %q, want no primary label in a split", ordinal, role)
+		}
 	}
 }
 

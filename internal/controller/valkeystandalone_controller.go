@@ -239,10 +239,19 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 			// matter. The status is display only, so it is no argument for either side, and
 			// re-attaching a member discards what is on it. Report the split, change nothing and
 			// let the error requeue the pass: a person resolves it, and the pass after that sees
-			// one primary again. No primary is published meanwhile, because none is confirmed.
+			// one primary again. No primary is published meanwhile, because none is confirmed,
+			// and no pod keeps the primary label for the same reason.
+			if err := clearSplitPrimaryLabels(ctx, r.Client, instance.Namespace, observed, ""); err != nil {
+				return false, err
+			}
 			return false, fmt.Errorf("%w: %v", errSplit, observed.Primaries)
 		}
 
+		// Only the member that is kept as primary may carry the label while the others are
+		// still being pointed at it.
+		if err := clearSplitPrimaryLabels(ctx, r.Client, instance.Namespace, observed, primary); err != nil {
+			return false, err
+		}
 		if err := alignReplicas(ctx, r.Dialer, in, observed, creds, primary); err != nil {
 			return false, err
 		}
@@ -252,8 +261,8 @@ func (r *ValkeyStandaloneReconciler) observeMembers(
 	}
 
 	// Only once the members agree on a single primary, or on none. While two of them claim the
-	// role the pods keep the labels they had: the client Service selects on this label, and
-	// writing it for every claimant would send traffic to both.
+	// role the split branch above takes the primary label off the pods instead: the client Service
+	// selects on it, and a pod that kept it would receive writes the other primary never sees.
 	if err := labelPodRoles(ctx, r.Client, instance.Namespace, observed); err != nil {
 		return false, err
 	}
