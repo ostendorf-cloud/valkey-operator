@@ -422,6 +422,83 @@ var _ = Describe("ValkeyUser controller", func() {
 			Expect(opts.Port).To(Equal(valkey.PortClientTLS))
 		}
 		Expect(current().Status.AppliedToMembers).To(Equal(int32(1)))
+
+		By("dialling the delete path with them too")
+		recorder.opts = nil
+		Expect(k8sClient.Delete(ctx, current())).To(Succeed())
+		reconcileOnce()
+
+		Expect(cluster.ACLDeleted).To(ConsistOf("cache-0:orders"))
+		Expect(recorder.opts).NotTo(BeEmpty())
+		for _, opts := range recorder.opts {
+			Expect(opts.TLS).NotTo(BeNil())
+			Expect(opts.Port).To(Equal(valkey.PortClientTLS))
+		}
+	})
+
+	It("rejects a change of the target", func() {
+		target(false, "cache-0")
+		createUser(nil)
+
+		user := current()
+		user.Spec.TargetRef.Name = "other"
+		err := k8sClient.Update(ctx, user)
+
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("targetRef is immutable"))
+	})
+
+	It("does not report a pod that has not started as unreachable", func() {
+		target(false, "cache-0")
+		Expect(k8sClient.Create(ctx, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "cache-1",
+				Namespace: namespace,
+				Labels:    valkey.SelectorLabels(targetName, valkey.TopologyStandalone, valkey.ComponentValkey),
+			},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "valkey", Image: "valkey/valkey:9"}}},
+		})).To(Succeed())
+		createUser(nil)
+
+		reconcileOnce()
+
+		user := current()
+		Expect(user.Status.AppliedToMembers).To(Equal(int32(1)))
+		Expect(ready(user).Status).To(Equal(metav1.ConditionTrue))
+		Expect(cluster.ACLUsers).To(Equal([]string{"cache-0:orders"}))
+	})
+
+	It("leaves a username to the oldest user that holds it", func() {
+		target(false, "cache-0")
+		createUser(nil)
+		reconcileOnce()
+
+		// Created later, and its name sorts last, so the first user wins either way.
+		Expect(k8sClient.Create(ctx, &valkeyv1alpha1.ValkeyUser{
+			ObjectMeta: metav1.ObjectMeta{Name: "zzz-user", Namespace: namespace},
+			Spec:       current().Spec,
+		})).To(Succeed())
+		second := reconcile.Request{NamespacedName: key("zzz-user")}
+
+		_, err := reconciler.Reconcile(ctx, second)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = reconciler.Reconcile(ctx, second)
+		Expect(err).NotTo(HaveOccurred())
+
+		var loser valkeyv1alpha1.ValkeyUser
+		Expect(k8sClient.Get(ctx, key("zzz-user"), &loser)).To(Succeed())
+		Expect(ready(&loser).Status).To(Equal(metav1.ConditionFalse))
+		Expect(ready(&loser).Reason).To(Equal(ReasonUsernameConflict))
+		Expect(ready(&loser).Message).To(ContainSubstring(userName))
+		Expect(loser.Status.PasswordSecretName).To(BeEmpty())
+		Expect(cluster.ACLUsers).To(Equal([]string{"cache-0:orders"}))
+
+		By("not taking the account from the winner when the loser is deleted")
+		Expect(k8sClient.Delete(ctx, &loser)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, second)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(cluster.ACLDeleted).To(BeEmpty())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key("zzz-user"), &loser))).To(BeTrue())
 	})
 
 	It("waits for the certificate of a TLS target", func() {

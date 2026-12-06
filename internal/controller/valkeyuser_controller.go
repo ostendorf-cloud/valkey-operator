@@ -123,6 +123,17 @@ func (r *ValkeyUserReconciler) reconcile(
 		return ctrl.Result{}, err
 	}
 
+	owner, err := usernameOwner(ctx, r.Client, user)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if owner != "" {
+		status.AppliedToMembers = 0
+		setReady(&status.Conditions, generation, false, ReasonUsernameConflict,
+			fmt.Sprintf("username %q on this target is already managed by ValkeyUser %q", user.Spec.Username, owner))
+		return ctrl.Result{RequeueAfter: requeueConverging}, nil
+	}
+
 	target, err := resolveUserTarget(ctx, r.Client, user.Namespace, user.Spec.TargetRef)
 	if err != nil {
 		if errors.Is(err, errTargetNotFound) {
@@ -151,6 +162,9 @@ func (r *ValkeyUserReconciler) reconcile(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	// A pod that has not started yet is not unreachable, it is not there yet. Its start raises a
+	// Pod event, which the pod watch turns into a new pass.
+	members = runningMembers(members)
 	if len(members) == 0 {
 		status.AppliedToMembers = 0
 		setReady(&status.Conditions, generation, false, ReasonWaitingForMembers,
@@ -251,6 +265,12 @@ func (r *ValkeyUserReconciler) removeAccount(ctx context.Context, user *valkeyv1
 	// attempt would only fail.
 	if err := valkey.ValidateUsername(user.Spec.Username); err != nil || user.Spec.Username == "" {
 		return nil //nolint:nilerr // an invalid name was never applied, so there is nothing to remove
+	}
+
+	// The account belongs to the user that won the name. A user that lost it never applied
+	// anything, and deleting the account would take it from the winner.
+	if owner, err := usernameOwner(ctx, r.Client, user); err != nil || owner != "" {
+		return err
 	}
 
 	target, err := resolveUserTarget(ctx, r.Client, user.Namespace, user.Spec.TargetRef)
@@ -511,6 +531,39 @@ func listUserMembers(
 	}
 	slices.SortFunc(members, func(a, b userMember) int { return strings.Compare(a.Name, b.Name) })
 	return members, nil
+}
+
+// usernameOwner returns the name of another ValkeyUser that manages the same username on the same
+// target and wins it, or an empty string when this user holds the name. The older user wins, and
+// the name breaks a tie, so every pass and every user reaches the same answer. A user that is being
+// deleted never wins: its account is about to go.
+func usernameOwner(ctx context.Context, c client.Reader, user *valkeyv1alpha1.ValkeyUser) (string, error) {
+	var list valkeyv1alpha1.ValkeyUserList
+	if err := c.List(ctx, &list, client.InNamespace(user.Namespace)); err != nil {
+		return "", fmt.Errorf("list valkey users: %w", err)
+	}
+
+	owner := ""
+	best := user
+	for i := range list.Items {
+		other := &list.Items[i]
+		if other.Name == user.Name || other.DeletionTimestamp != nil ||
+			other.Spec.TargetRef != user.Spec.TargetRef || other.Spec.Username != user.Spec.Username {
+			continue
+		}
+		if older(other, best) {
+			owner, best = other.Name, other
+		}
+	}
+	return owner, nil
+}
+
+// older reports whether a was created before b, with the name as the tie breaker.
+func older(a, b *valkeyv1alpha1.ValkeyUser) bool {
+	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
+		return a.CreationTimestamp.Before(&b.CreationTimestamp)
+	}
+	return a.Name < b.Name
 }
 
 // runningMembers keeps the members whose pod runs. A pod that never started holds no account.
