@@ -1,0 +1,17 @@
+apiVersion: valkey.ostendorf.cloud/v1alpha1
+kind: ValkeyStandalone
+metadata:
+  labels:
+    app.kubernetes.io/name: valkey-operator
+  name: valkeystandalone-sample
+spec:
+  version: "9.1"
+  replicas: 1
+  # A cache: no volume, and a full instance evicts instead of rejecting writes.
+  maxmemoryPolicy: allkeys-lru
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

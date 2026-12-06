@@ -1,0 +1,17 @@
+apiVersion: valkey.ostendorf.cloud/v1alpha1
+kind: ValkeyUser
+metadata:
+  labels:
+    app.kubernetes.io/name: valkey-operator
+  name: valkeyuser-sample
+spec:
+  targetRef:
+    kind: ValkeySentinel
+    name: valkeysentinel-sample
+  username: orders
+  acl:
+    keyPatterns:
+      - "orders:*"
+    commandRules:
+      - "+@read"
+      - "+@write"

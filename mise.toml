@@ -9,6 +9,9 @@ golangci-lint = "2.15.0"
 # Ships controller-gen, which generates the deepcopy methods and the CRDs. It is never
 # installed with go install and never enters go.mod as a tool directive.
 kube-controller-tools = "0.23.0"
+# Fetches the kube-apiserver and etcd binaries the controller tests run against. test:go points
+# KUBEBUILDER_ASSETS at its output, so envtest never downloads anything itself.
+setup-envtest = "0.25.2"
 actionlint = "1"
 markdownlint-cli2 = "0.24.2"
 yamllint = "1"

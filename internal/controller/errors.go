@@ -1,0 +1,72 @@
+// Copyright 2026 Simon Ostendorf
+// SPDX-License-Identifier: Apache-2.0
+
+package controller
+
+import (
+	"errors"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+)
+
+// Sentinels the reconcilers classify their failures with, so the status reason says what kind of
+// problem it is rather than repeating the message.
+var (
+	// errInvalidSpec is a spec the operator refuses to act on. Retrying changes nothing until
+	// the resource is edited.
+	errInvalidSpec = errors.New("invalid spec")
+	// errUnreachable is a member that did not answer.
+	errUnreachable = errors.New("member unreachable")
+	// errDowngrade is a version change that would start an older binary on a newer data
+	// directory.
+	errDowngrade = errors.New("downgrade refused")
+	// errSplit is more than one member claiming the primary role. The operator stops rather
+	// than picking one, because writing to either diverges the data further.
+	errSplit = errors.New("members disagree about the primary")
+	// errTLSPending is a certificate that does not exist yet. Nothing is wrong, the issuer has
+	// not finished, and the members are not up either.
+	errTLSPending = errors.New("certificate not issued yet")
+)
+
+// reasonFor maps an error onto the condition reason it should be reported under.
+func reasonFor(err error) string {
+	switch {
+	case err == nil:
+		return ReasonReconciled
+	case errors.Is(err, errInvalidSpec):
+		return ReasonInvalidSpec
+	case errors.Is(err, errUnreachable):
+		return ReasonUnreachable
+	case errors.Is(err, errDowngrade):
+		return ReasonDowngradeRefused
+	case errors.Is(err, errSplit):
+		return ReasonSplitPrimary
+	case errors.Is(err, errTLSPending):
+		return ReasonProgressing
+	case meta.IsNoMatchError(err):
+		return ReasonCRDMissing
+	default:
+		return ReasonApplyFailed
+	}
+}
+
+// maxMemoryFromResources derives the maxmemory directive from the container memory limit.
+//
+// Valkey without a maxmemory grows until the kernel kills it, and a limit set by Kubernetes is
+// exactly the number it must stay under. The headroom leaves room for the replication buffers and
+// the fork that a snapshot needs, which are not counted in the data set.
+func maxMemoryFromResources(resources corev1.ResourceRequirements) int64 {
+	limit, ok := resources.Limits[corev1.ResourceMemory]
+	if !ok {
+		return 0
+	}
+
+	bytes := limit.Value()
+	if bytes <= 0 {
+		return 0
+	}
+
+	// 80 percent, so a snapshot fork and the output buffers do not push the pod over its limit.
+	return bytes / 10 * 8
+}

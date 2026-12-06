@@ -1,0 +1,6 @@
+resources:
+- valkey_v1alpha1_valkeystandalone.yaml
+- valkey_v1alpha1_valkeysentinel.yaml
+- valkey_v1alpha1_valkeycluster.yaml
+- valkey_v1alpha1_valkeyuser.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples
