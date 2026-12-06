@@ -251,3 +251,89 @@ func assertPlanReachesDesired(t *testing.T, current, desired int32, moves []Slot
 		}
 	}
 }
+
+// ownerTable is the owner of every slot under the even layout of shards.
+func ownerTable(t *testing.T, shards int32) []int32 {
+	t.Helper()
+
+	ranges, err := SlotRanges(shards)
+	if err != nil {
+		t.Fatalf("SlotRanges(%d): %v", shards, err)
+	}
+	owner := make([]int32, TotalSlots)
+	for shard, slots := range ranges {
+		for slot := slots.From; slot <= slots.To; slot++ {
+			owner[slot] = int32(shard)
+		}
+	}
+	return owner
+}
+
+func TestPlanSlotMoves(t *testing.T) {
+	t.Parallel()
+
+	// A scale out from three to four shards that stopped after the first move had landed.
+	interrupted := ownerTable(t, 3)
+	full, err := PlanReshard(3, 4)
+	if err != nil {
+		t.Fatalf("PlanReshard(3, 4): %v", err)
+	}
+	first := full[0]
+	for slot := first.Slots.From; slot <= first.Slots.To; slot++ {
+		interrupted[slot] = first.ToShard
+	}
+
+	unassigned := ownerTable(t, 3)
+	unassigned[100] = Unassigned
+
+	tests := []struct {
+		name      string
+		owner     []int32
+		desired   int32
+		wantMoves int
+		wantErr   bool
+	}{
+		{name: "layout already desired", owner: ownerTable(t, 4), desired: 4, wantMoves: 0},
+		{name: "scale out from the even layout", owner: ownerTable(t, 3), desired: 4, wantMoves: len(full)},
+		{name: "interrupted scale out", owner: interrupted, desired: 4, wantMoves: len(full) - 1},
+		{name: "unassigned slot", owner: unassigned, desired: 3, wantErr: true},
+		{name: "short owner table", owner: make([]int32, 10), desired: 3, wantErr: true},
+		{name: "no shards", owner: ownerTable(t, 3), desired: 0, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			moves, err := PlanSlotMoves(tt.owner, tt.desired)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("PlanSlotMoves() = %+v, want an error", moves)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("PlanSlotMoves() unexpected error: %v", err)
+			}
+			if len(moves) != tt.wantMoves {
+				t.Errorf("PlanSlotMoves() = %d moves %+v, want %d", len(moves), moves, tt.wantMoves)
+			}
+
+			// Applying the plan to the live table has to land on the desired layout.
+			owner := append([]int32(nil), tt.owner...)
+			for _, move := range moves {
+				for slot := move.Slots.From; slot <= move.Slots.To; slot++ {
+					if owner[slot] != move.FromShard {
+						t.Fatalf("move %+v takes slot %d from %d, it is on %d", move, slot, move.FromShard, owner[slot])
+					}
+					owner[slot] = move.ToShard
+				}
+			}
+			want := ownerTable(t, tt.desired)
+			for slot := range owner {
+				if owner[slot] != want[slot] {
+					t.Fatalf("after the plan slot %d is on %d, want %d", slot, owner[slot], want[slot])
+				}
+			}
+		})
+	}
+}
