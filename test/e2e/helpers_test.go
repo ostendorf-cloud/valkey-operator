@@ -184,6 +184,8 @@ func (c cli) ping() bool {
 // podExec runs a command in a container through kubectl and returns its combined output. The
 // client-go exec transport needs a websocket module that go.mod does not carry, so the pinned
 // kubectl does it. The error never holds the command line, because that line holds the password.
+// The password is visible in the runner's process list while kubectl runs, which is acceptable for
+// the throwaway cluster.
 func podExec(ns, pod, container string, command []string) (string, error) {
 	args := append([]string{"exec", "--namespace", ns, pod, "--container", container, "--"}, command...)
 	cmd := exec.Command("kubectl", args...)
