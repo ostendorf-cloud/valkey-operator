@@ -17,16 +17,20 @@ import (
 	cmapi "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	"github.com/go-logr/logr"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
 	"github.com/ostendorf-cloud/valkey-operator/internal/controller"
+	"github.com/ostendorf-cloud/valkey-operator/internal/valkey"
 )
 
 // The markers below cover the manager process itself. The reconcilers carry their own.
@@ -182,6 +186,25 @@ func run() error {
 		cacheOptions.DefaultNamespaces = byNamespace
 	}
 
+	// Secrets are cached by label, and reads bypass the cache.
+	//
+	// The Owns watch on Secrets would otherwise make the manager cache every Secret in the
+	// cluster. Every Secret the operator creates carries LabelManagedBy, so the cache holds
+	// those only and the watch still sees every Secret that has to trigger a reconcile.
+	//
+	// The operator also reads Secrets it did not create and that carry no such label: the
+	// password Secret a spec references and the TLS Secret cert-manager or the user supplies. A
+	// cached read would never find them. DisableFor sends every Secret Get to the API server, which
+	// also removes the stale read after a Create that readGeneratedAuth has to tolerate.
+	cacheOptions.ByObject = map[client.Object]cache.ByObject{
+		&corev1.Secret{}: {
+			Label: labels.SelectorFromSet(labels.Set{valkey.LabelManagedBy: valkey.ManagedByValue}),
+		},
+	}
+	clientOptions := client.Options{
+		Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}}},
+	}
+
 	metricsOptions := metricsserver.Options{
 		BindAddress:   cfg.metricsAddress,
 		SecureServing: cfg.secureMetrics,
@@ -193,6 +216,7 @@ func run() error {
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
 		Cache:                  cacheOptions,
+		Client:                 clientOptions,
 		Metrics:                metricsOptions,
 		HealthProbeBindAddress: cfg.probeAddress,
 		LeaderElection:         cfg.leaderElection,

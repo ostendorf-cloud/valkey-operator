@@ -12,6 +12,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// Redacted stands in for a password in every formatted form of a value that carries one.
+const Redacted = "[REDACTED]"
+
+// RedactPassword returns Redacted for a set password and the empty string for an unset one, so a
+// log line still tells an instance without authentication from one with it.
+func RedactPassword(password string) string {
+	if password == "" {
+		return ""
+	}
+	return Redacted
+}
+
 // passwordBytes is the entropy behind a generated password. 32 bytes is 256 bits, which is beyond
 // anything that matters here and costs nothing.
 const passwordBytes = 32

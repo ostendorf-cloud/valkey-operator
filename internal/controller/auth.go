@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"log/slog"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,6 +36,32 @@ type credentials struct {
 	// Resolved from a Secret like the password, and carried alongside it because every dial that
 	// needs one needs the other.
 	TLS *tls.Config
+}
+
+// redacted stands in for a password in every formatted form of a value that carries one.
+const redacted = valkey.Redacted
+
+// secretValue reports a password as redacted, or as unset so that a log still tells the two apart.
+func secretValue(password string) string { return valkey.RedactPassword(password) }
+
+// String keeps the password out of %v and %s, and so out of a log line that formats the value.
+func (c credentials) String() string {
+	return fmt.Sprintf("credentials{Password:%s SecretName:%s Key:%s Version:%s TLS:%t}",
+		secretValue(c.Password), c.SecretName, c.Key, c.Version, c.TLS != nil)
+}
+
+// GoString keeps the password out of %#v.
+func (c credentials) GoString() string { return c.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (c credentials) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("password", secretValue(c.Password)),
+		slog.String("secretName", c.SecretName),
+		slog.String("key", c.Key),
+		slog.String("version", c.Version),
+		slog.Bool("tls", c.TLS != nil),
+	)
 }
 
 // resolveAuth returns the password for an instance, generating one when the spec references no

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -35,6 +36,21 @@ type Options struct {
 	// so a hung member cannot hold a reconcile open indefinitely.
 	Timeout time.Duration
 }
+
+// String keeps the password out of %v and %s, and so out of a log line that formats the value.
+func (o Options) String() string {
+	// A type without the methods, so formatting it does not call String again.
+	type plain Options
+	shown := plain(o)
+	shown.Password = valkey.RedactPassword(o.Password)
+	return fmt.Sprintf("Options%+v", shown)
+}
+
+// GoString keeps the password out of %#v.
+func (o Options) GoString() string { return o.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (o Options) LogValue() slog.Value { return slog.StringValue(o.String()) }
 
 const defaultTimeout = 5 * time.Second
 

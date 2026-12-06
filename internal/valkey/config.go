@@ -6,6 +6,7 @@ package valkey
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strconv"
@@ -146,6 +147,21 @@ type Settings struct {
 	// Overrides are the user supplied directives, already validated.
 	Overrides map[string]string
 }
+
+// String keeps the password out of %v and %s. Render reads the field itself and is not affected.
+func (s Settings) String() string {
+	// A type without the methods, so formatting it does not call String again.
+	type plain Settings
+	shown := plain(s)
+	shown.Password = RedactPassword(s.Password)
+	return fmt.Sprintf("Settings%+v", shown)
+}
+
+// GoString keeps the password out of %#v.
+func (s Settings) GoString() string { return s.String() }
+
+// LogValue keeps the password out of a structured log record.
+func (s Settings) LogValue() slog.Value { return slog.StringValue(s.String()) }
 
 // Render produces valkey.conf. The output is deterministic for equal input: the operator writes it
 // into a ConfigMap on every reconcile, and a map iteration order would make every pass look like a

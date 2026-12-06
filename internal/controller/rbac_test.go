@@ -64,7 +64,7 @@ func TestManagerRoleGrantsWhatTheControllersUse(t *testing.T) {
 	}{
 		{"", "pods", []string{"get", "list", "watch", "patch", "delete"}},
 		{"", "services", all},
-		{"", "secrets", all},
+		{"", "secrets", []string{"get", "list", "watch", "create", "patch", "delete"}},
 		{"", "configmaps", all},
 		{"apps", "statefulsets", all},
 		{"policy", "poddisruptionbudgets", all},
@@ -86,6 +86,12 @@ func TestManagerRoleGrantsWhatTheControllersUse(t *testing.T) {
 				}
 			})
 		}
+	}
+
+	// Secrets are created, applied and deleted. An update would be a write the operator never
+	// makes.
+	if granted("", "secrets", "update") {
+		t.Error("role grants update on secrets, which no controller calls")
 	}
 
 	// No event recorder exists, so the manager role carries no events grant.
