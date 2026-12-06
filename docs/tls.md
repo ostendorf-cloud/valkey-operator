@@ -17,9 +17,10 @@ The API server rejects both and rejects neither.
 ## Your own certificate
 
 The Secret holds `tls.crt`, `tls.key` and `ca.crt`.
-The Secret needs `ca.crt` when a private CA signed the certificate.
-A Secret from a public CA may omit it.
-The operator then trusts the system roots.
+Keep `ca.crt` in the Secret in every case.
+The members, the sentinels and the metrics exporter point at `ca.crt` in the mounted Secret, under `/etc/valkey-tls`.
+Only the operator's own client and the backup dump fall back to the system roots without it.
+Without `ca.crt` they point at a file that does not exist, even with a public CA.
 
 ```yaml
 spec:
