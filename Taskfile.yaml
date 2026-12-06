@@ -145,16 +145,21 @@ tasks:
     cmds:
       - helm lint --strict charts/valkey-operator
 
-  # helm-unittest is a Helm plugin. mise pins the release, this target wraps it in the directory
-  # layout Helm expects. A task and not a mise hook, because a hook runs only on a fresh install.
+  # helm-unittest ships a standalone binary next to its Helm plugin manifest. mise pins the
+  # release. The file name differs by platform and by how the backend unpacks the asset, so the
+  # target finds the binary in the install directory and runs it directly, with no plugin
+  # directory. A task and not a mise hook, because a hook runs only on a fresh install.
   chart:test:
     desc: helm-unittest suites of the chart
-    env:
-      HELM_PLUGINS: "{{.ROOT_DIR}}/.task/helm-plugins"
     cmds:
-      - mkdir -p .task/helm-plugins
-      - ln -sfn "$(mise where github:helm-unittest/helm-unittest)" .task/helm-plugins/helm-unittest
-      - helm unittest charts/valkey-operator
+      - |
+        dir="$(mise where github:helm-unittest/helm-unittest)"
+        bin="$(find "$dir" -type f -name 'untt*' ! -name '*.sh' ! -name '*.ps1' ! -name '*.md' | head -n 1)"
+        [ -n "$bin" ] || {
+          echo "No helm-unittest binary found under $dir" >&2
+          exit 1
+        }
+        "$bin" charts/valkey-operator
 
   # Not part of check: kubeconform fetches its schemas over the network. CI runs it.
   chart:kubeconform:
