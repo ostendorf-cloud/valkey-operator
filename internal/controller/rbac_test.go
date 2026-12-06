@@ -5,6 +5,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -74,7 +75,6 @@ func TestManagerRoleGrantsWhatTheControllersUse(t *testing.T) {
 		{"valkey.ostendorf.cloud", "valkeystandalones", all},
 		{"valkey.ostendorf.cloud", "valkeystandalones/status", []string{"get", "update", "patch"}},
 		{"valkey.ostendorf.cloud", "valkeystandalones/finalizers", []string{"update"}},
-		{"coordination.k8s.io", "leases", all},
 		{"authentication.k8s.io", "tokenreviews", []string{"create"}},
 		{"authorization.k8s.io", "subjectaccessreviews", []string{"create"}},
 	}
@@ -91,6 +91,48 @@ func TestManagerRoleGrantsWhatTheControllersUse(t *testing.T) {
 	// No event recorder exists, so the manager role carries no events grant.
 	if granted("", "events", "create") {
 		t.Error("role grants events, which no controller records")
+	}
+
+	// Leader election runs in the operator namespace. The namespaced leader election Role holds
+	// that grant, so the cluster wide role must not reach every Lease.
+	for _, verb := range all {
+		if granted("coordination.k8s.io", "leases", verb) {
+			t.Errorf("cluster wide role grants %s on leases", verb)
+		}
+	}
+}
+
+// TestLeaderElectionRoleGrantsLeases keeps the namespaced Role in step with what leader election
+// needs: the Lease itself and the events it records.
+func TestLeaderElectionRoleGrantsLeases(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "config", "rbac", "leader_election_role.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := &rbacv1.Role{}
+	if err := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), 4096).Decode(role); err != nil {
+		t.Fatal(err)
+	}
+
+	granted := func(group, resource, verb string) bool {
+		for _, rule := range role.Rules {
+			if slices.Contains(rule.APIGroups, group) &&
+				slices.Contains(rule.Resources, resource) &&
+				slices.Contains(rule.Verbs, verb) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete"} {
+		if !granted("coordination.k8s.io", "leases", verb) {
+			t.Errorf("leader election role does not grant %s on leases", verb)
+		}
+	}
+	for _, verb := range []string{"create", "patch"} {
+		if !granted("", "events", verb) {
+			t.Errorf("leader election role does not grant %s on events", verb)
+		}
 	}
 }
 
@@ -125,20 +167,32 @@ var _ = Describe("The generated manager role", func() {
 		Expect(err).NotTo(HaveOccurred())
 	})
 
-	// upgrade.go deletes a member pod to roll it. Without the delete verb the first step fails.
-	It("lets the rolling upgrade delete a pod", func() {
+	// advanceUpgrade gets and deletes a member pod to roll it. Without the delete verb the step fails.
+	It("lets the rolling upgrade restart a pod", func() {
 		pod := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "member-0", Namespace: namespace},
 			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "valkey", Image: "valkey/valkey:9"}}},
 		}
 		Expect(k8sClient.Create(ctx, pod)).To(Succeed())
 
+		noFailover := func(context.Context, string) error {
+			Fail("a pod restart must not ask for a failover")
+			return nil
+		}
+
 		// The authorizer sees the new binding after a short delay.
 		Eventually(func() error {
-			return restricted.Delete(ctx, &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{Name: "member-0", Namespace: namespace},
-			})
+			return advanceUpgrade(ctx, restricted, namespace, noFailover, upgradeStep{RestartPod: "member-0"})
 		}).Should(Succeed())
+
+		// No kubelet runs in envtest, so the pod stays terminating instead of disappearing.
+		got := &corev1.Pod{}
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pod), got)
+		if err == nil {
+			Expect(got.DeletionTimestamp).NotTo(BeNil())
+		} else {
+			Expect(apierrors.IsNotFound(err)).To(BeTrue())
+		}
 	})
 
 	// The role is least privilege: what the controllers do not use stays denied.
