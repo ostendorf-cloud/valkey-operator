@@ -5,6 +5,7 @@ package v1alpha1
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -303,6 +304,37 @@ type PlacementSpec struct {
 	TopologySpreadConstraints []corev1.TopologySpreadConstraint `json:"topologySpreadConstraints,omitempty"`
 }
 
+// NetworkPolicySpec controls the NetworkPolicy the operator owns for the instance. It restricts
+// ingress only. It is not a default deny policy for the namespace.
+//
+// The policy needs a network plugin that enforces NetworkPolicy. Without one it has no effect.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.operator)",message="operator is required when the network policy is enabled"
+type NetworkPolicySpec struct {
+	// enabled creates the NetworkPolicy. Once it exists, only the peers named here, the members of
+	// the instance and the operator can reach the pods.
+	// +optional
+	// +kubebuilder:default=false
+	Enabled bool `json:"enabled"`
+
+	// clients are the peers allowed to reach the client port and, in sentinel mode, the sentinel
+	// port. An empty list lets no application in.
+	// +optional
+	// +listType=atomic
+	Clients []networkingv1.NetworkPolicyPeer `json:"clients,omitempty"`
+
+	// operator selects the operator pods, which need the client port and the sentinel port to
+	// manage the instance. Required while the policy is enabled, because a default selector would
+	// have to match by label alone and so admit any pod with that label. Give a namespaceSelector
+	// together with a podSelector, so only the operator's own pods match.
+	// +optional
+	Operator *networkingv1.NetworkPolicyPeer `json:"operator,omitempty"`
+
+	// monitoringNamespaceSelector selects the namespaces that may scrape the exporter port. Empty
+	// lets nothing scrape it. It only matters while metrics are enabled.
+	// +optional
+	MonitoringNamespaceSelector *metav1.LabelSelector `json:"monitoringNamespaceSelector,omitempty"`
+}
+
 // MemberStatus is one observed Valkey process.
 type MemberStatus struct {
 	// name of the pod.
@@ -403,6 +435,10 @@ type ValkeyCommonSpec struct {
 	// metrics is the Prometheus exporter.
 	// +optional
 	Metrics MetricsSpec `json:"metrics,omitzero"`
+
+	// networkPolicy limits who can reach the pods. Off by default.
+	// +optional
+	NetworkPolicy NetworkPolicySpec `json:"networkPolicy,omitzero"`
 
 	// backup schedules snapshots to object storage.
 	// +optional

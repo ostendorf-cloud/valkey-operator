@@ -68,6 +68,7 @@ func TestManagerRoleGrantsWhatTheControllersUse(t *testing.T) {
 		{"", "configmaps", all},
 		{"apps", "statefulsets", all},
 		{"policy", "poddisruptionbudgets", all},
+		{"networking.k8s.io", "networkpolicies", all},
 		{"batch", "cronjobs", all},
 		{"batch", "jobs", []string{"get", "list", "watch", "create", "delete"}},
 		{"cert-manager.io", "certificates", all},

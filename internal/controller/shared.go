@@ -10,6 +10,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -84,6 +85,10 @@ func validateSpec(spec valkeyv1alpha1.ValkeyCommonSpec) error {
 	}
 	if err := valkey.ValidateOverrides(spec.Config); err != nil {
 		return fmt.Errorf("%w: %w", errInvalidSpec, err)
+	}
+	// Without an operator peer the policy would lock the operator out of its own instance.
+	if spec.NetworkPolicy.Enabled && spec.NetworkPolicy.Operator == nil {
+		return fmt.Errorf("%w: spec.networkPolicy.operator is required when the policy is enabled", errInvalidSpec)
 	}
 	return nil
 }
@@ -179,7 +184,48 @@ func reconcileServices(
 		}
 	}
 
-	return nil
+	return reconcileNetworkPolicy(ctx, c, scheme, in)
+}
+
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+
+// reconcileNetworkPolicy applies the ingress policy when the spec asks for one and removes it when
+// it does not. It runs with the Services because both decide who can reach a pod.
+//
+// Only a policy the instance controls is ever deleted or applied over. A policy somebody else wrote
+// under the same name is theirs: removing it would open a boundary they put there, and applying
+// over it would take their fields.
+func reconcileNetworkPolicy(
+	ctx context.Context, c client.Client, scheme *runtime.Scheme, in instance,
+) error {
+	name := valkey.NetworkPolicyName(in.Name)
+
+	var existing networkingv1.NetworkPolicy
+	err := c.Get(ctx, client.ObjectKey{Namespace: in.Namespace, Name: name}, &existing)
+	found := err == nil
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get NetworkPolicy %s/%s: %w", in.Namespace, name, err)
+	}
+	if found && !metav1.IsControlledBy(&existing, in.Owner) {
+		if !in.Spec.NetworkPolicy.Enabled {
+			return nil
+		}
+		return fmt.Errorf("%w: NetworkPolicy %s/%s exists and is not owned by this instance",
+			errInvalidSpec, in.Namespace, name)
+	}
+
+	if !in.Spec.NetworkPolicy.Enabled {
+		if !found {
+			return nil
+		}
+		return deleteIfExists(ctx, c, &existing)
+	}
+
+	policy := valkey.NetworkPolicy(
+		in.Name, in.Namespace, in.Topology, in.Spec.TLS.Enabled, in.Spec.Metrics.Enabled,
+		in.Spec.NetworkPolicy, in.Labels,
+	)
+	return apply(ctx, c, scheme, in.Owner, policy)
 }
 
 // reconcileCertificate asks cert-manager for the serving certificate when an issuer is referenced.
