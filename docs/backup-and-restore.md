@@ -48,26 +48,34 @@ kubectl create secret generic valkey-s3 \
 The CronJob is named `<instance>-backup`.
 A cluster gets one CronJob per shard, named `<instance>-backup-shard-<n>`.
 
-1. The `dump` container runs `valkey-cli --rdb` against a member.
-   It asks the member for a fresh snapshot over the network.
-   It prefers a replica, so the primary does not serve the sync on top of its write load.
-   The image is the instance image and must provide a shell.
+1. The init container `dump` runs `valkey-cli --rdb`.
+   It asks a member for a fresh snapshot over the network.
+   The instance image provides `valkey-cli`.
    The dump uses TLS and the instance password when they are on.
-2. The `upload` container writes the file with the aws CLI.
+   The member it asks depends on the kind.
+   - Standalone and sentinel with more than one member: the `<instance>-replicas` Service,
+     so the primary does not serve the sync on top of its write load.
+   - Standalone and sentinel with one member: the client Service.
+   - Cluster: the pod with the highest ordinal of each shard.
+     That pod is a replica when the shard has one.
+2. The container `upload` writes the file with the aws CLI.
    The key is `<prefix>/<UTC timestamp>.rdb`, such as `orders/20260101T020000Z.rdb`.
    A cluster shard writes under `<prefix>/shard-<n>/`.
-   An empty dump is never uploaded.
+   A missing or empty dump fails the job and nothing is uploaded.
 3. After a successful upload only, the job prunes old snapshots down to `retain`.
    Only timestamped keys directly under the schedule prefix count.
    Named snapshots, shard sub prefixes and foreign objects are never pruned.
 
 A failing backup never deletes the last good snapshot.
+The CronJob forbids concurrent runs and keeps three successful and three failed Jobs.
 
 ## Request a snapshot now
 
 Set the annotation `valkey.ostendorf.cloud/snapshot` to a new value.
-The value must be a DNS label of at most 16 characters.
+The value must be a DNS label of at most 16 characters:
+lower case letters, digits and dashes, starting and ending with a letter or digit.
 A Unix timestamp fits.
+Another value is refused with the reason `InvalidSpec`.
 
 ```sh
 kubectl annotate valkeystandalone valkeystandalone-sample \
@@ -77,13 +85,16 @@ kubectl annotate valkeystandalone valkeystandalone-sample \
 - The operator takes one snapshot per value.
   To snapshot again, set a new value.
 - The Job is named `<instance>-snapshot-<value>`.
-- The key is `<prefix>/snapshot-<value>.rdb`.
+  A cluster gets one Job per shard, named `<instance>-snapshot-shard-<n>-<value>`.
+- The key is `<prefix>/snapshot-<value>.rdb`, and `<prefix>/shard-<n>/snapshot-<value>.rdb` for a shard.
   Retention never prunes it.
 - It requires `spec.backup.enabled: true`.
+- The Job prunes timestamped snapshots to `retain` after it uploads, like a scheduled run.
 
 ## Read the backup status
 
 - The condition `BackupReady` is `True` when the schedules are applied.
+  Its message names the number of schedules and a requested snapshot.
 - `status.backup.lastSuccessTime` is the last successful CronJob run.
 
 ```sh
@@ -116,26 +127,25 @@ A named snapshot restores with its own key, `snapshot-<value>.rdb`.
 How it works:
 
 - An init container downloads the snapshot into the data directory before Valkey starts.
-- Only the first member, ordinal 0, restores.
+- The init container is named `restore`.
+  It downloads the snapshot into the data directory before Valkey starts.
+- Only the member with ordinal 0 restores.
   The other members start empty and sync from it.
 - The init container does nothing when the data directory holds anything.
   A restart never overwrites live data.
-  Restore only seeds an empty volume.
-- With the append only file on, the snapshot is placed as the base file of an append only manifest.
-  With it off, it becomes `dump.rdb`.
+- With `persistence.enabled` and `persistence.appendOnly`, the snapshot is placed as the base file
+  of an append only manifest.
+  Otherwise it becomes `dump.rdb`.
 - The init container stays in the pod template after the restore.
-  Leave `spec.restore` in place.
-  Removing it rolls every member for no gain.
-- Without persistence, the data directory is empty after every reschedule.
-  The restore then runs again on each fresh pod.
+  Removing `spec.restore` later changes the template and rolls every member.
 
-Use persistence for a restore that you want to happen once.
 See [persistence](persistence.md).
 
 ## Limits
 
 - Restore for `ValkeyCluster` is not described here.
-  The code builds one snapshot per shard, and the restore key and the shard layout are not settled.
+  Backups write one snapshot per shard.
+  The code does not settle how a restore uses them.
   See [limits](limits.md).
 - `status.backup.lastSnapshotKey` and `lastFailureMessage` exist in the API.
   The operator does not fill them today.

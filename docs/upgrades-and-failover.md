@@ -5,12 +5,10 @@ This page covers rolling restarts, version changes and the failover behaviour of
 ## Supported versions
 
 - The operator manages the Valkey 8 and 9 lines.
-- `spec.version` takes `8.x`, `9.x` or a full `x.y.z`.
+- `spec.version` must be `major.minor` or `major.minor.patch` with major 8 or 9, such as `9.1` or `9.1.2`.
   The API server rejects anything else.
 - The default image is `docker.io/valkey/valkey:<version>`.
   `spec.image` overrides it, including its tag.
-- A floating tag can run different builds on different nodes.
-  Pin `spec.image` by digest where every member must run the same build.
 
 ## How a rollout works
 
@@ -27,8 +25,8 @@ Under `spec.upgradeStrategy: RollingFailover`, the default, each pass does one m
 
 1. The operator restarts a replica that runs the previous revision.
    It waits until every other member is in sync first.
-2. When only the primary is left, the operator asks it to hand over.
-   It uses the coordinated `FAILOVER` command, which waits for a replica to catch up.
+2. When only the primary is left, the operator has the role handed over.
+   The command depends on the kind, see Failover by kind below.
 3. The former primary is now a replica on the previous revision.
    The operator restarts it like any other replica.
 4. A lone member has nobody to hand over to.
@@ -59,11 +57,11 @@ A spec that names a patch, such as `9.1.2`, is compared in full.
 
 ## Failover by kind
 
-| Kind | Who fails over | Behaviour |
+| Kind | Who decides | Behaviour |
 | --- | --- | --- |
-| `ValkeyStandalone` | The operator | Promotes the replica with the highest replication offset when no member holds the primary role. |
-| `ValkeySentinel` | The sentinels | A replica is promoted when enough sentinels agree the primary is down. |
-| `ValkeyCluster` | Each shard | A shard elects a new primary on its own. |
+| `ValkeyStandalone` | The operator | Promotes the replica with the highest replication offset when no member holds the primary role. A rollout hands over with the coordinated `FAILOVER` command. |
+| `ValkeySentinel` | The sentinels | The operator promotes no member. A rollout asks a sentinel to fail over with `SENTINEL FAILOVER`. |
+| `ValkeyCluster` | The cluster members | The operator leaves failovers to the members. A rollout runs `CLUSTER FAILOVER` on an in sync replica of the shard. |
 
 ### Standalone
 
@@ -76,22 +74,34 @@ A spec that names a patch, such as `9.1.2`, is compared in full.
 ### Sentinel
 
 - Failover is the sentinels' decision.
-  The operator does not promote behind their back.
-- `spec.sentinel.quorum` sentinels must agree before a failover starts.
-- A sentinel counts a member as down after `spec.sentinel.downAfterMilliseconds`, default 5000.
-  One failover attempt is bounded by `spec.sentinel.failoverTimeoutMilliseconds`, default 60000.
-- `status.lastFailoverTime` records the last promotion.
+  The operator does not promote behind their back, and it does not align replicas.
+- `spec.sentinel.quorum` is how many sentinels must agree the primary is unreachable before a
+  failover starts.
+  The default is 2.
+- `spec.sentinel.downAfterMilliseconds` is how long a member must be unreachable before a sentinel
+  counts it as down.
+  The default is 5000.
+  `spec.sentinel.failoverTimeoutMilliseconds` bounds one failover attempt.
+  The default is 60000.
+- `status.lastFailoverTime` is set when the operator sees the primary change from one member to
+  another.
 - During a rollout, the handover goes through the sentinels.
-  When they watch another member than the rollout targets, or too few are up,
-  the reason is `SentinelDisagrees`.
+  It does not run when fewer sentinels are ready than the quorum.
+  It does not run when the sentinels name another member than the rollout targets.
+  In both cases the error is `SentinelDisagrees`.
 - The client Service follows the primary through the role label.
-  The operator refreshes the label on every pass.
+  The operator sets the label from what the members report.
 
 ### Cluster
 
-- A shard elects its own primary.
-- The operator restarts one shard at a time, after slot moves have settled.
-- A rollout never runs while slots migrate.
+- The operator forms the cluster and moves slots when the shard count changes.
+  It leaves failovers to the cluster members.
+- The rollout runs after the slots have settled, so no member restarts while a slot migrates.
+- The operator rolls the shards in order and stops at the first shard that is not done.
+  One shard rolls at a time.
+- Inside a shard, the rules above apply.
+  The handover needs a replica that follows the primary with its link up.
+  A shard without one fails the handover with `MembersUnreachable`.
 
 ## Disruption budgets
 
@@ -101,6 +111,7 @@ With `spec.placement.podDisruptionBudget: true`, the default, the operator creat
   It exists only with two or more members, because a single pod would block every drain.
   Its name is the instance name.
 - The sentinel budget keeps `spec.sentinel.quorum` sentinels available.
+  It exists only with two or more sentinels.
   Its name is `<instance>-sentinel`.
 
 ## Placement
