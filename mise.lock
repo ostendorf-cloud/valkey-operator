@@ -96,6 +96,53 @@ checksum_source = "mise-versions"
 url = "https://github.com/google/addlicense/releases/download/v1.2.0/addlicense_v1.2.0_Windows_x86_64.zip"
 url_api = "https://api.github.com/repos/google/addlicense/releases/assets/282300418"
 
+[[tools."github:helm-unittest/helm-unittest"]]
+version = "1.3.0"
+backend = "github:helm-unittest/helm-unittest"
+specifiers = ["1.3.0"]
+
+[tools."github:helm-unittest/helm-unittest"."platforms.linux-arm64"]
+checksum = "sha256:166bb056a03bd3d06bd7621157c01a3d386b17461a0a0f776311fe2670346e52"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-linux-arm64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365104"
+
+[tools."github:helm-unittest/helm-unittest"."platforms.linux-arm64-musl"]
+checksum = "sha256:166bb056a03bd3d06bd7621157c01a3d386b17461a0a0f776311fe2670346e52"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-linux-arm64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365104"
+
+[tools."github:helm-unittest/helm-unittest"."platforms.linux-x64"]
+checksum = "sha256:086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-linux-amd64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365105"
+
+[tools."github:helm-unittest/helm-unittest"."platforms.linux-x64-musl"]
+checksum = "sha256:086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-linux-amd64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365105"
+
+[tools."github:helm-unittest/helm-unittest"."platforms.macos-arm64"]
+checksum = "sha256:8935d30523bcfe29775ea0a42aa2a3947cc409a5a9037a92b2aaaa2430bfd5c4"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-macos-arm64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365103"
+
+[tools."github:helm-unittest/helm-unittest"."platforms.macos-x64"]
+checksum = "sha256:e2d5c73ee7d09b26676ea4470777ee2aeaa59d12600551a20fef14a1a5d8de08"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-macos-amd64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365101"
+
+[tools."github:helm-unittest/helm-unittest"."platforms.windows-x64"]
+checksum = "sha256:b43031bb8b8b4c61b9845ff9375e495ac42588c6afce4585eb7954df92da82bc"
+checksum_source = "mise-versions"
+url = "https://github.com/helm-unittest/helm-unittest/releases/download/v1.3.0/helm-unittest-windows-amd64-1.3.0.tgz"
+url_api = "https://api.github.com/repos/helm-unittest/helm-unittest/releases/assets/801365120"
+
 [[tools.gitleaks]]
 version = "8.30.1"
 backend = "aqua:gitleaks/gitleaks"
@@ -223,6 +270,39 @@ url = "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golan
 url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/647132900"
 provenance = "github-attestations"
 
+[[tools.helm]]
+version = "3.22.1"
+backend = "aqua:helm/helm"
+specifiers = ["3.22.1"]
+
+[tools.helm."platforms.linux-arm64"]
+checksum = "sha256:4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d"
+url = "https://get.helm.sh/helm-v3.22.1-linux-arm64.tar.gz"
+
+[tools.helm."platforms.linux-arm64-musl"]
+checksum = "sha256:4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d"
+url = "https://get.helm.sh/helm-v3.22.1-linux-arm64.tar.gz"
+
+[tools.helm."platforms.linux-x64"]
+checksum = "sha256:896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea"
+url = "https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz"
+
+[tools.helm."platforms.linux-x64-musl"]
+checksum = "sha256:896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea"
+url = "https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz"
+
+[tools.helm."platforms.macos-arm64"]
+checksum = "sha256:e73da8a0b0d5193774fdff17ce6319c7436bb22ee229b45fd64f3c40368c753a"
+url = "https://get.helm.sh/helm-v3.22.1-darwin-arm64.tar.gz"
+
+[tools.helm."platforms.macos-x64"]
+checksum = "sha256:cf850a81b908f8eef0331e6b18776da2767bcac639ca84472311dad20008495c"
+url = "https://get.helm.sh/helm-v3.22.1-darwin-amd64.tar.gz"
+
+[tools.helm."platforms.windows-x64"]
+checksum = "sha256:23559ab483e52ede35710a03f7e1beaecad1609a5f493ed41ab94ab35a5b0928"
+url = "https://get.helm.sh/helm-v3.22.1-windows-amd64.tar.gz"
+
 [[tools.kube-controller-tools]]
 version = "0.23.0"
 backend = "github:kubernetes-sigs/controller-tools"
@@ -269,6 +349,53 @@ checksum = "sha256:160dbfb0620c8fe065c4dadbc8397e098e564d046d63f43a2b0836fe22fc5
 checksum_source = "mise-versions"
 url = "https://github.com/kubernetes-sigs/controller-tools/releases/download/v0.23.0/controller-gen-windows-amd64.exe"
 url_api = "https://api.github.com/repos/kubernetes-sigs/controller-tools/releases/assets/644519120"
+
+[[tools.kubeconform]]
+version = "0.8.0"
+backend = "aqua:yannh/kubeconform"
+specifiers = ["0.8.0"]
+
+[tools.kubeconform."platforms.linux-arm64"]
+checksum = "sha256:1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612685"
+
+[tools.kubeconform."platforms.linux-arm64-musl"]
+checksum = "sha256:1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612685"
+
+[tools.kubeconform."platforms.linux-x64"]
+checksum = "sha256:9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612666"
+
+[tools.kubeconform."platforms.linux-x64-musl"]
+checksum = "sha256:9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612666"
+
+[tools.kubeconform."platforms.macos-arm64"]
+checksum = "sha256:f84f4dfbebf4a6b0b230385fa065a39ea35e02608c2b50d025dcf64775a69d67"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612680"
+
+[tools.kubeconform."platforms.macos-x64"]
+checksum = "sha256:71dbc87ac9f24099a62b93570e65aa06312ba6ac8aea63b7f86e9d999edf5a92"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612679"
+
+[tools.kubeconform."platforms.windows-x64"]
+checksum = "sha256:e3f56102bcf4f50b034a567e2482a1c5330799983ddd655952310211aef73d93"
+checksum_source = "mise-versions"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-windows-amd64.zip"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612665"
 
 [[tools.markdownlint-cli2]]
 version = "0.24.2"
@@ -516,3 +643,50 @@ version = "1.38.0"
 backend = "pypi:yamllint"
 specifiers = ["1.38.0"]
 uv = { path = ".mise/locks/yamllint/1.38.0", digest = "sha256:a3e1de0fed4012248d1658242034202da9fee1e94a11695c40a2af299ffe05ad" }
+
+[[tools.yq]]
+version = "4.54.3"
+backend = "aqua:mikefarah/yq"
+specifiers = ["4.54.3"]
+
+[tools.yq."platforms.linux-arm64"]
+checksum = "sha256:89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_arm64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219924"
+provenance = "cosign"
+
+[tools.yq."platforms.linux-arm64-musl"]
+checksum = "sha256:89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_arm64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219924"
+provenance = "cosign"
+
+[tools.yq."platforms.linux-x64"]
+checksum = "sha256:129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219936"
+provenance = "cosign"
+
+[tools.yq."platforms.linux-x64-musl"]
+checksum = "sha256:129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219936"
+provenance = "cosign"
+
+[tools.yq."platforms.macos-arm64"]
+checksum = "sha256:a2aebb93b5bdcb61bb76f630e42a0ef6a3ee10842a6516cd7b9e4080786ec593"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_darwin_arm64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219940"
+provenance = "cosign"
+
+[tools.yq."platforms.macos-x64"]
+checksum = "sha256:96d5105ffd693d6845c54fbd825b2d1bbdb8619e0a2ce6af95e5654e841e0984"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_darwin_amd64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219934"
+provenance = "cosign"
+
+[tools.yq."platforms.windows-x64"]
+checksum = "sha256:066ea0a09a282e47588ec1e1867280ff5ede458f7183617a2d99012e4e34f18a"
+url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_windows_amd64.exe"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219881"
+provenance = "cosign"
