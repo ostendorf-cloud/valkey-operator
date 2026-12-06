@@ -10,6 +10,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -179,7 +180,27 @@ func reconcileServices(
 		}
 	}
 
-	return nil
+	return reconcileNetworkPolicy(ctx, c, scheme, in)
+}
+
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+
+// reconcileNetworkPolicy applies the ingress policy when the spec asks for one and removes it when
+// it does not. It runs with the Services because both decide who can reach a pod.
+func reconcileNetworkPolicy(
+	ctx context.Context, c client.Client, scheme *runtime.Scheme, in instance,
+) error {
+	if !in.Spec.NetworkPolicy.Enabled {
+		return deleteIfExists(ctx, c, &networkingv1.NetworkPolicy{
+			ObjectMeta: objectMeta(valkey.NetworkPolicyName(in.Name), in.Namespace, nil),
+		})
+	}
+
+	policy := valkey.NetworkPolicy(
+		in.Name, in.Namespace, in.Topology, in.Spec.TLS.Enabled, in.Spec.Metrics.Enabled,
+		in.Spec.NetworkPolicy, in.Labels,
+	)
+	return apply(ctx, c, scheme, in.Owner, policy)
 }
 
 // reconcileCertificate asks cert-manager for the serving certificate when an issuer is referenced.

@@ -13,6 +13,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -171,6 +172,32 @@ var _ = Describe("ValkeyStandalone controller", func() {
 				"the StatefulSet was rewritten by an idempotent pass")
 			Expect(secondConfig.ResourceVersion).To(Equal(firstConfig.ResourceVersion),
 				"the configuration was rewritten by an idempotent pass")
+		})
+
+		It("applies the NetworkPolicy without rewriting it and removes it when switched off", func() {
+			instance := create(func(in *valkeyv1alpha1.ValkeyStandalone) {
+				in.Spec.NetworkPolicy.Enabled = true
+			})
+
+			_, err := reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			var first networkingv1.NetworkPolicy
+			Expect(get(&first, valkey.NetworkPolicyName(name))).To(Succeed())
+			Expect(first.Spec.Ingress).NotTo(BeEmpty())
+
+			_, err = reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			var second networkingv1.NetworkPolicy
+			Expect(get(&second, valkey.NetworkPolicyName(name))).To(Succeed())
+			Expect(second.ResourceVersion).To(Equal(first.ResourceVersion),
+				"the NetworkPolicy was rewritten by an idempotent pass")
+
+			Expect(get(instance, name)).To(Succeed())
+			instance.Spec.NetworkPolicy.Enabled = false
+			Expect(k8sClient.Update(ctx, instance)).To(Succeed())
+			_, err = reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(apierrors.IsNotFound(get(&second, valkey.NetworkPolicyName(name)))).To(BeTrue())
 		})
 
 		It("keeps the generated password across passes", func() {
