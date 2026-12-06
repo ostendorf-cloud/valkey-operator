@@ -1,0 +1,191 @@
+suite: deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: runs one replica with the image tag of the chart appVersion
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/ostendorf-cloud/valkey-operator:0.1.0
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: labels the manager pods with the name a NetworkPolicy peer selects
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: valkey-operator
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: valkey-operator
+
+  - it: follows an explicit image tag
+    set:
+      image.tag: 9.9.9
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/ostendorf-cloud/valkey-operator:9.9.9
+
+  - it: passes every flag of the manager with its default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --leader-elect=true
+            - --metrics-bind-address=:8443
+            - --metrics-secure=true
+            - --health-probe-bind-address=:8081
+            - --log-level=info
+            - --log-format=json
+
+  - it: reaches every flag through values
+    set:
+      leaderElection.enabled: false
+      metrics.port: 9443
+      metrics.secure: false
+      healthProbe.port: 9081
+      manager.logLevel: debug
+      manager.logFormat: text
+      manager.watchNamespaces: [team-a, team-b]
+      manager.extraArgs: ["--extra=1"]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --leader-elect=false
+            - --metrics-bind-address=:9443
+            - --metrics-secure=false
+            - --health-probe-bind-address=:9081
+            - --log-level=debug
+            - --log-format=text
+            - --watch-namespaces=team-a,team-b
+            - --extra=1
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: health
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].containerPort
+          value: 9081
+
+  - it: disables metrics with a bind address of 0 and no metrics port
+    set:
+      metrics.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --metrics-bind-address=0
+      - notContains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 8443
+            protocol: TCP
+      - lengthEqual:
+          path: spec.template.spec.containers[0].ports
+          count: 1
+
+  - it: runs non root with a read only root filesystem and no capabilities
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+
+  - it: sets resource requests and limits
+    asserts:
+      - isNotEmpty:
+          path: spec.template.spec.containers[0].resources.requests
+      - isNotEmpty:
+          path: spec.template.spec.containers[0].resources.limits
+
+  - it: merges a resource override into the defaults key by key
+    set:
+      resources:
+        limits:
+          memory: 1Gi
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 1Gi
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+          value: 500m
+
+  - it: drops a default resource limit set to null
+    set:
+      resources:
+        limits:
+          cpu: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 256Mi
+
+  - it: probes the health port
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /readyz
+
+  - it: uses the generated service account
+    release:
+      name: vk
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: vk-valkey-operator
+
+  - it: uses an existing service account
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: existing
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: existing
+
+  - it: runs two replicas with leader election
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: rejects several replicas without leader election
+    set:
+      replicaCount: 2
+      leaderElection.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: replicaCount above 1 needs leaderElection.enabled
+
+  - it: rejects an unknown log level
+    set:
+      manager.logLevel: verbose
+    asserts:
+      - failedTemplate: {}

@@ -108,6 +108,65 @@ tasks:
           exit 1
         fi
 
+  # The chart ships copies of generated files: the CRDs and the rules of the manager ClusterRole
+  # and the leader election Role. They are written by this target and never edited by hand.
+  chart:sync:
+    desc: Copy the generated CRDs and RBAC rules into the chart
+    cmds:
+      - mkdir -p charts/valkey-operator/crds charts/valkey-operator/files
+      - rm -f charts/valkey-operator/crds/*.yaml
+      - cp config/crd/bases/*.yaml charts/valkey-operator/crds/
+      - yq '.rules' config/rbac/role.yaml > charts/valkey-operator/files/manager-role-rules.yaml
+      - yq '.rules' config/rbac/leader_election_role.yaml > charts/valkey-operator/files/leader-election-rules.yaml
+
+  # Compares the rendered roles with the generated ones, so a role the chart did not pick up
+  # fails here whatever the cause. It writes nothing.
+  chart:drift:
+    desc: Fail when the chart CRDs or roles differ from the generated ones
+    cmds:
+      - diff -r config/crd/bases charts/valkey-operator/crds
+      - |
+        render() {
+          helm template valkey-operator charts/valkey-operator -s "templates/$1" |
+            yq "select(.kind == \"$2\") | .rules" -o=json -I=0
+        }
+        generated() { yq '.rules' -o=json -I=0 "config/rbac/$1"; }
+        [ "$(render clusterrole.yaml ClusterRole)" = "$(generated role.yaml)" ] || {
+          echo "ClusterRole in the chart differs from config/rbac/role.yaml. Run task chart:sync." >&2
+          exit 1
+        }
+        [ "$(render leader-election-role.yaml Role)" = "$(generated leader_election_role.yaml)" ] || {
+          echo "Role in the chart differs from config/rbac/leader_election_role.yaml. Run task chart:sync." >&2
+          exit 1
+        }
+
+  chart:lint:
+    desc: helm lint with strict mode
+    cmds:
+      - helm lint --strict charts/valkey-operator
+
+  # helm-unittest ships a standalone binary next to its Helm plugin manifest. mise pins the
+  # release. The file name differs by platform and by how the backend unpacks the asset, so the
+  # target finds the binary in the install directory and runs it directly, with no plugin
+  # directory. A task and not a mise hook, because a hook runs only on a fresh install.
+  chart:test:
+    desc: helm-unittest suites of the chart
+    cmds:
+      - |
+        dir="$(mise where github:helm-unittest/helm-unittest)"
+        bin="$(find "$dir" -type f -name 'untt*' ! -name '*.sh' ! -name '*.ps1' ! -name '*.md' | head -n 1)"
+        [ -n "$bin" ] || {
+          echo "No helm-unittest binary found under $dir" >&2
+          exit 1
+        }
+        "$bin" charts/valkey-operator
+
+  # Not part of check: kubeconform fetches its schemas over the network. CI runs it.
+  chart:kubeconform:
+    desc: kubeconform over the rendered chart, needs network access
+    cmds:
+      - helm template valkey-operator charts/valkey-operator | kubeconform -strict -summary
+
   test:go:
     desc: Go test with the race detector
     env:
@@ -127,6 +186,9 @@ tasks:
       - task: lint:shell
       - task: validate:generated
       - task: test:go
+      - task: chart:drift
+      - task: chart:lint
+      - task: chart:test
       - task: lint:markdown
       - task: lint:yaml
       - task: lint:actions
