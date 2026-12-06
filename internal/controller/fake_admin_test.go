@@ -26,6 +26,8 @@ type fakeMember struct {
 	// SentinelView is what a sentinel answers for SENTINEL MASTER.
 	SentinelView  valkey.SentinelPrimary
 	SentinelError error
+	// SentinelFailoverError fails SENTINEL FAILOVER alone, while SENTINEL MASTER still answers.
+	SentinelFailoverError error
 	// PingError makes the process answer the dial but fail a PING.
 	PingError error
 	// MigratingError makes SETSLOT MIGRATING fail, to exercise the rollback.
@@ -134,6 +136,9 @@ func (a *fakeAdmin) SentinelFailover(_ context.Context, group string) error {
 	defer a.cluster.mu.Unlock()
 	if a.member.SentinelError != nil {
 		return a.member.SentinelError
+	}
+	if a.member.SentinelFailoverError != nil {
+		return a.member.SentinelFailoverError
 	}
 	a.cluster.SentinelFailovers = append(a.cluster.SentinelFailovers, a.pod+":"+group)
 	return nil

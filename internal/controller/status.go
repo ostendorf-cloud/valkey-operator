@@ -65,6 +65,7 @@ const (
 	ReasonUnreachable       = "MembersUnreachable"
 	ReasonQuorumLost        = "QuorumLost"
 	ReasonSplitPrimary      = "SplitPrimary"
+	ReasonSentinelDisagrees = "SentinelDisagrees"
 	ReasonSlotsIncomplete   = "SlotsIncomplete"
 	ReasonReshardPending    = "ReshardPending"
 	ReasonUpgrading         = "Upgrading"
