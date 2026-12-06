@@ -1,6 +1,6 @@
 # 0001 Status is display only and a split primary is refused
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-11-29
 
 ## Context
@@ -17,7 +17,9 @@ The operator treats the members as the only source of truth and the status as di
 
 - Every pass asks the members for their role. A status field is never read to choose an action.
 - Two members that claim the primary role and both hold data are a split.
-- A split is reported under the `SplitPrimary` reason and the pass changes nothing.
+- A split is reported under the `SplitPrimary` reason.
+- The pass removes the primary role label from every pod, so the client Service selects none.
+- The pass publishes no primary and promotes, demotes and re-attaches no member.
 - The error requeues the pass, so it sees one primary again once a person has resolved the split.
 - Members that hold nothing and serve no replica are not a split. They are attached to the primary.
 
