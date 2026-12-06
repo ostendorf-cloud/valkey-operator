@@ -38,6 +38,10 @@ type admin interface {
 	ClusterMeet(ctx context.Context, host string, port int) error
 	ClusterAddSlots(ctx context.Context, slots valkey.SlotRange) error
 	ClusterReplicate(ctx context.Context, primaryID string) error
+	// ClusterFailover is run on a replica and hands it its primary's slots. ClusterForget drops
+	// a node that is gone from this node's table.
+	ClusterFailover(ctx context.Context) error
+	ClusterForget(ctx context.Context, nodeID string) error
 	// The slot migration commands, in the order a move needs them.
 	ClusterSetSlotImporting(ctx context.Context, slot int, sourceID string) error
 	ClusterSetSlotMigrating(ctx context.Context, slot int, destinationID string) error

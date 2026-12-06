@@ -306,6 +306,16 @@ func (c *Client) ClusterReplicate(ctx context.Context, primaryID string) error {
 	return c.exec(ctx, cmdClusterReplicate(primaryID))
 }
 
+// ClusterFailover asks a replica to take over its primary, coordinated with the primary.
+func (c *Client) ClusterFailover(ctx context.Context) error {
+	return c.exec(ctx, cmdClusterFailover())
+}
+
+// ClusterForget drops a node from this node's table.
+func (c *Client) ClusterForget(ctx context.Context, nodeID string) error {
+	return c.exec(ctx, cmdClusterForget(nodeID))
+}
+
 // ClusterAddSlots claims an inclusive slot range.
 func (c *Client) ClusterAddSlots(ctx context.Context, slots valkey.SlotRange) error {
 	return c.exec(ctx, cmdClusterAddSlotsRange(slots.From, slots.To))

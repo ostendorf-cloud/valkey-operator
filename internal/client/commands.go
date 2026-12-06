@@ -70,6 +70,20 @@ func cmdClusterReplicate(primaryID string) []string {
 	return []string{"CLUSTER", "REPLICATE", primaryID}
 }
 
+// cmdClusterFailover is run on a replica and takes over its primary's slots. Without an option it
+// is the coordinated form: the primary stops its clients until the replica has caught up, so no
+// acknowledged write is lost. FAILOVER is refused in cluster mode, which is why a cluster needs
+// this one. Taken from the CLUSTER FAILOVER and FAILOVER command documentation, not checked
+// against a running server.
+func cmdClusterFailover() []string { return []string{"CLUSTER", "FAILOVER"} }
+
+// cmdClusterForget drops a node from this node's table. The documentation of CLUSTER FORGET says
+// the node is also banned for 60 seconds, so gossip from the others does not add it back before
+// they have been told too.
+func cmdClusterForget(nodeID string) []string {
+	return []string{"CLUSTER", "FORGET", nodeID}
+}
+
 // cmdClusterAddSlotsRange claims an inclusive slot range. The range form exists so claiming a
 // third of the keyspace is one command instead of 5461.
 func cmdClusterAddSlotsRange(from, to int) []string {
