@@ -117,8 +117,10 @@ spec:
                 type: object
                 x-kubernetes-map-type: atomic
               targetRef:
-                description: targetRef is the Valkey resource this user is created
-                  on, in the same namespace.
+                description: |-
+                  targetRef is the Valkey resource this user is created on, in the same namespace. Immutable:
+                  the operator removes the account only from the current target, so a changed reference
+                  would leave the account behind on the old one.
                 properties:
                   kind:
                     description: kind of the target resource.
@@ -135,6 +137,9 @@ spec:
                 - kind
                 - name
                 type: object
+                x-kubernetes-validations:
+                - message: targetRef is immutable
+                  rule: self == oldSelf
               username:
                 description: |-
                   username as it exists in Valkey. Immutable: changing it would orphan the old user rather

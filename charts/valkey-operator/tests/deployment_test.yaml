@@ -16,6 +16,15 @@ tests:
           path: spec.template.spec.containers[0].imagePullPolicy
           value: IfNotPresent
 
+  - it: labels the manager pods with the name a NetworkPolicy peer selects
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: valkey-operator
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: valkey-operator
+
   - it: follows an explicit image tag
     set:
       image.tag: 9.9.9
