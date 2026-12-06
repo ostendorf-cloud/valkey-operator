@@ -59,6 +59,7 @@ The sample runs Valkey 9.1 as a cache with one replica and a 512Mi memory limit.
 Authentication is on by default. The operator generates a password Secret and reports its name
 in `status.authSecretName`.
 The `spec` fields are described in the CRDs under `config/crd/bases`.
+Operations pages for install, quick starts, upgrades, backups and security live in [docs](docs/README.md).
 
 ## Configuration
 
