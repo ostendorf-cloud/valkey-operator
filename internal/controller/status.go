@@ -75,6 +75,7 @@ const (
 	ReasonCRDMissing        = "CustomResourceDefinitionMissing"
 	ReasonApplyFailed       = "ApplyFailed"
 	ReasonBackupFailed      = "BackupFailed"
+	ReasonTargetNotFound    = "TargetNotFound"
 )
 
 // setCondition records one condition against the generation that produced it.

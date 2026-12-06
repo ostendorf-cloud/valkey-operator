@@ -36,6 +36,12 @@ var (
 	// errScaleInBlocked is a shard that is due for removal but whose slots cannot be drained.
 	// Removing it anyway drops keys, which takes spec.allowDataLossOnScaleIn.
 	errScaleInBlocked = errors.New("scale in blocked")
+	// errTargetNotFound is a ValkeyUser whose targetRef names nothing. Creating the target fixes it
+	// without touching the user.
+	errTargetNotFound = errors.New("target not found")
+	// errTargetPending is a target that exists but is not ready to be spoken to yet, because the
+	// Secret holding its password has not been created.
+	errTargetPending = errors.New("target not ready")
 )
 
 // reasonFor maps an error onto the condition reason it should be reported under.
@@ -53,8 +59,10 @@ func reasonFor(err error) string {
 		return ReasonSplitPrimary
 	case errors.Is(err, errSentinelDisagrees):
 		return ReasonSentinelDisagrees
-	case errors.Is(err, errTLSPending):
+	case errors.Is(err, errTLSPending), errors.Is(err, errTargetPending):
 		return ReasonProgressing
+	case errors.Is(err, errTargetNotFound):
+		return ReasonTargetNotFound
 	case errors.Is(err, errSlotsIncomplete):
 		return ReasonSlotsIncomplete
 	case errors.Is(err, errScaleInBlocked):
