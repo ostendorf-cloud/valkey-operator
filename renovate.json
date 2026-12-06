@@ -6,13 +6,26 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Default exporter and uploader images written as Go constants",
+      "description": "Default exporter image, a Go constant in image.go",
       "managerFilePatterns": [
-        "/^internal/valkey/(image|backup)\\.go$/"
+        "/^internal/valkey/image\\.go$/"
       ],
       "matchStrings": [
-        "Default(?:Exporter|Uploader)Image\\s*=\\s*\"(?<depName>[^:\"@\\s]+):(?<currentValue>[^@\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""
+        "DefaultExporterImage = \"(?<depName>[^:\"@\\s]+):(?<currentValue>[^@\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""
       ],
+      "autoReplaceStringTemplate": "DefaultExporterImage = \"{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\"",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Default uploader image, a Go constant in backup.go",
+      "managerFilePatterns": [
+        "/^internal/valkey/backup\\.go$/"
+      ],
+      "matchStrings": [
+        "DefaultUploaderImage = \"(?<depName>[^:\"@\\s]+):(?<currentValue>[^@\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""
+      ],
+      "autoReplaceStringTemplate": "DefaultUploaderImage = \"{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\"",
       "datasourceTemplate": "docker"
     }
   ],
