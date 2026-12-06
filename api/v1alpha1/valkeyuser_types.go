@@ -62,8 +62,11 @@ type ACLSpec struct {
 // A scoped ACL user on an existing Valkey resource, so an application gets its own credentials
 // without anyone editing the Valkey resource or sharing the default password.
 type ValkeyUserSpec struct {
-	// targetRef is the Valkey resource this user is created on, in the same namespace.
+	// targetRef is the Valkey resource this user is created on, in the same namespace. Immutable:
+	// the operator removes the account only from the current target, so a changed reference
+	// would leave the account behind on the old one.
 	// +required
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="targetRef is immutable"
 	TargetRef TargetReference `json:"targetRef"`
 
 	// username as it exists in Valkey. Immutable: changing it would orphan the old user rather
