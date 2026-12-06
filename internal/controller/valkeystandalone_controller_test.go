@@ -177,6 +177,14 @@ var _ = Describe("ValkeyStandalone controller", func() {
 		It("applies the NetworkPolicy without rewriting it and removes it when switched off", func() {
 			instance := create(func(in *valkeyv1alpha1.ValkeyStandalone) {
 				in.Spec.NetworkPolicy.Enabled = true
+				in.Spec.NetworkPolicy.Operator = &networkingv1.NetworkPolicyPeer{
+					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+						"kubernetes.io/metadata.name": "valkey-system",
+					}},
+					PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+						"app.kubernetes.io/name": "valkey-operator",
+					}},
+				}
 			})
 
 			_, err := reconciler.Reconcile(ctx, request)

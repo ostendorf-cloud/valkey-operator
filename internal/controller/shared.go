@@ -86,6 +86,10 @@ func validateSpec(spec valkeyv1alpha1.ValkeyCommonSpec) error {
 	if err := valkey.ValidateOverrides(spec.Config); err != nil {
 		return fmt.Errorf("%w: %w", errInvalidSpec, err)
 	}
+	// Without an operator peer the policy would lock the operator out of its own instance.
+	if spec.NetworkPolicy.Enabled && spec.NetworkPolicy.Operator == nil {
+		return fmt.Errorf("%w: spec.networkPolicy.operator is required when the policy is enabled", errInvalidSpec)
+	}
 	return nil
 }
 
@@ -187,13 +191,34 @@ func reconcileServices(
 
 // reconcileNetworkPolicy applies the ingress policy when the spec asks for one and removes it when
 // it does not. It runs with the Services because both decide who can reach a pod.
+//
+// Only a policy the instance controls is ever deleted or applied over. A policy somebody else wrote
+// under the same name is theirs: removing it would open a boundary they put there, and applying
+// over it would take their fields.
 func reconcileNetworkPolicy(
 	ctx context.Context, c client.Client, scheme *runtime.Scheme, in instance,
 ) error {
+	name := valkey.NetworkPolicyName(in.Name)
+
+	var existing networkingv1.NetworkPolicy
+	err := c.Get(ctx, client.ObjectKey{Namespace: in.Namespace, Name: name}, &existing)
+	found := err == nil
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get NetworkPolicy %s/%s: %w", in.Namespace, name, err)
+	}
+	if found && !metav1.IsControlledBy(&existing, in.Owner) {
+		if !in.Spec.NetworkPolicy.Enabled {
+			return nil
+		}
+		return fmt.Errorf("%w: NetworkPolicy %s/%s exists and is not owned by this instance",
+			errInvalidSpec, in.Namespace, name)
+	}
+
 	if !in.Spec.NetworkPolicy.Enabled {
-		return deleteIfExists(ctx, c, &networkingv1.NetworkPolicy{
-			ObjectMeta: objectMeta(valkey.NetworkPolicyName(in.Name), in.Namespace, nil),
-		})
+		if !found {
+			return nil
+		}
+		return deleteIfExists(ctx, c, &existing)
 	}
 
 	policy := valkey.NetworkPolicy(
