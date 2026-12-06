@@ -55,7 +55,8 @@ This page lists what the operator does not do and where its behaviour has bounds
 - With TLS on, the plain port stays open until `requireClientCerts` is set.
 - A restore runs on an empty data directory only.
 - The `QuorumLost` and `BackupFailed` reasons are defined and no code path sets them.
-  `status.backup.lastSnapshotKey` and `lastFailureMessage` stay empty.
+  `status.backup.lastSnapshotKey` stays empty.
+  `lastFailureMessage` is set for a `ValkeyCluster` only.
 
 ## Not settled by the code
 
@@ -63,4 +64,6 @@ These points are open.
 Check them in your cluster before you rely on them.
 
 - How a running member picks up a renewed certificate.
-- How a restore into a `ValkeyCluster` maps the snapshot onto the shards.
+- How a restore into a `ValkeyCluster` fits the slots.
+  Every shard downloads the same `snapshotKey`.
+  The code has no per shard key and does not settle how the keys meet the slot layout.

@@ -96,6 +96,10 @@ kubectl annotate valkeystandalone valkeystandalone-sample \
 - The condition `BackupReady` is `True` when the schedules are applied.
   Its message names the number of schedules and a requested snapshot.
 - `status.backup.lastSuccessTime` is the last successful CronJob run.
+  For a cluster it is the oldest of the shard times.
+  It stays empty until every shard schedule has succeeded once.
+- `status.backup.lastFailureMessage` is set for a `ValkeyCluster` only.
+  It names the shard schedules without a successful run yet.
 
 ```sh
 kubectl get valkeystandalone valkeystandalone-sample -o jsonpath='{.status.backup}'
@@ -126,7 +130,6 @@ A named snapshot restores with its own key, `snapshot-<value>.rdb`.
 
 How it works:
 
-- An init container downloads the snapshot into the data directory before Valkey starts.
 - The init container is named `restore`.
   It downloads the snapshot into the data directory before Valkey starts.
 - Only the member with ordinal 0 restores.
@@ -143,9 +146,11 @@ See [persistence](persistence.md).
 
 ## Limits
 
-- Restore for `ValkeyCluster` is not described here.
-  Backups write one snapshot per shard.
-  The code does not settle how a restore uses them.
+- A `ValkeyCluster` restore gives every shard the same `snapshotKey`.
+  The first pod of each shard downloads that one object.
+  Backups write one snapshot per shard, under `<prefix>/shard-<n>/`.
+  The code has no per shard key.
+  The code does not settle how one snapshot maps onto the slots of several shards.
   See [limits](limits.md).
-- `status.backup.lastSnapshotKey` and `lastFailureMessage` exist in the API.
-  The operator does not fill them today.
+- `status.backup.lastSnapshotKey` exists in the API.
+  The operator does not fill it today.
