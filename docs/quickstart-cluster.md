@@ -110,7 +110,7 @@ The message ends with `waiting for fail on` and the ids of those nodes.
 No keys are at risk while it waits.
 The slots stay unserved.
 
-The Valkey documentation describes no repair for this case.
+This page names no repair for this case, because none is verified.
 The operator does not guess one.
 It does not claim the slots without a confirmed `fail`.
 It does not force a failure state.
