@@ -95,6 +95,33 @@ A shard whose slots cannot be drained is not removed.
 The reason is `ScaleInBlocked`.
 Setting `spec.allowDataLossOnScaleIn: true` permits the removal and drops keys.
 
+### A scale in that loses the majority of primaries
+
+Valkey marks a node `fail` only when a majority of the primaries that own slots report it.
+The majority is `size / 2 + 1`.
+Primaries that are gone still count in `size`.
+A scale in that removes more than half of the primaries leaves too few voters to reach it.
+Six shards scaled in to three is an example.
+
+The removed nodes then stay `fail?` and never turn `fail`.
+The operator reclaims their slots only after a confirmed `fail`, so it waits.
+The `Ready` reason is `SlotsIncomplete`.
+The message ends with `waiting for fail on` and the ids of those nodes.
+No keys are at risk while it waits.
+The slots stay unserved.
+
+The Valkey documentation describes no repair for this case.
+The operator does not guess one.
+It does not claim the slots without a confirmed `fail`.
+It does not force a failure state.
+
+The rule above follows from the Valkey source.
+To avoid the case, keep a majority of the slot owning primaries reachable while the removed ones go.
+That means removing fewer than half of the shards in one change.
+
+Sources: `markNodeAsFailingIfNeeded()` and `clusterUpdateState()` in `src/cluster_legacy.c`
+of Valkey, and the cluster specification at <https://valkey.io/topics/cluster-spec/>.
+
 ## Next steps
 
 - [Upgrades and failover](upgrades-and-failover.md)
