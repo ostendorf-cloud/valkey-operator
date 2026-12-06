@@ -13,6 +13,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
@@ -32,6 +34,8 @@ const keysPerBatch = 100
 type clusterMember struct {
 	Pod   string
 	Shard int32
+	// Ordinal is the pod's index in its shard StatefulSet. A scale down removes the highest first.
+	Ordinal int32
 	// Self is the member's own entry in its node table. It is the authority on the member's
 	// cluster role and on the slots it serves.
 	Self valkey.Node
@@ -285,6 +289,7 @@ func readCluster(ctx context.Context, dial dialer, in instance, creds credential
 			}
 			member.Pod = pod
 			member.Shard = shard
+			member.Ordinal = ordinal
 			view.Members = append(view.Members, member)
 		}
 	}
@@ -336,12 +341,12 @@ func readClusterMember(ctx context.Context, dial dialer, in instance, creds cred
 // The seed is a member that already serves slots where there is one, so new members join the
 // cluster that holds the data rather than the other way round.
 //
-// CLUSTER MEET is given the pod IP, not its DNS name. The command documentation names the
-// argument an ip, and the handshake parses it as an address. That reading comes from the
-// documentation and memory of cluster_legacy.c, not from a check against the current sources.
-// The port is the client port the member serves on, because the bus port is derived from it:
-// the client port plus 10000 by default, and with tls-cluster on the TLS port is the client
-// port the bus is derived from.
+// CLUSTER MEET is given the pod IP, not its DNS name. The CLUSTER MEET documentation
+// (valkey.io/commands/cluster-meet) names the first argument an ip and says an invalid address
+// returns an error. The port is the client port the member serves on, because the bus port
+// defaults to that port plus 10000 according to the same page. With tls-cluster on,
+// src/cluster_legacy.c derives the bus from defaultClientPort(), which returns the TLS port, so
+// the TLS port is the right one to give. Both read on the Valkey unstable branch.
 func meetMembers(ctx context.Context, c client.Client, dial dialer, in instance, creds credentials, view clusterView) (bool, error) {
 	if len(view.Members) == 0 {
 		return true, nil
@@ -490,22 +495,44 @@ func forgetDeparted(ctx context.Context, dial dialer, in instance, creds credent
 		return nil
 	}
 
+	var departed []string
+	for _, node := range departedNodes(view) {
+		if len(node.Slots) == 0 {
+			departed = append(departed, node.ID)
+		}
+	}
+	return forgetNodes(ctx, dial, in, creds, view, departed)
+}
+
+// departedNodes are the nodes some member's table lists as failing that no current member is. A
+// node counts as holding slots when any table says so.
+func departedNodes(view clusterView) []valkey.Node {
 	current := make(map[string]struct{}, len(view.Members))
 	for _, member := range view.Members {
 		current[member.Self.ID] = struct{}{}
 	}
 
-	var departed []string
+	var departed []valkey.Node
 	for _, member := range view.Members {
 		for _, node := range member.Nodes {
-			if _, ok := current[node.ID]; ok || node.Handshake || !node.Failing || len(node.Slots) > 0 {
+			if _, ok := current[node.ID]; ok || node.Handshake || !node.Failing {
 				continue
 			}
-			if !slices.Contains(departed, node.ID) {
-				departed = append(departed, node.ID)
+			at := slices.IndexFunc(departed, func(seen valkey.Node) bool { return seen.ID == node.ID })
+			if at < 0 {
+				departed = append(departed, node)
+			} else if len(departed[at].Slots) == 0 {
+				departed[at].Slots = node.Slots
 			}
 		}
 	}
+	return departed
+}
+
+// forgetNodes drops the given node ids from every member's table that has them.
+func forgetNodes(
+	ctx context.Context, dial dialer, in instance, creds credentials, view clusterView, departed []string,
+) error {
 	if len(departed) == 0 {
 		return nil
 	}
@@ -532,6 +559,226 @@ func forgetDeparted(ctx context.Context, dial dialer, in instance, creds credent
 			}
 		}
 		conn.Close()
+	}
+	return nil
+}
+
+// reclaimLostSlots gives the slots nobody serves to the desired shard leaders after a scale in
+// that accepted data loss, and reports whether it assigned any.
+//
+// A shard removed with spec.allowDataLossOnScaleIn leaves its slots assigned to nodes that no pod
+// answers for. The CLUSTER ADDSLOTS documentation says a node refuses slots that already belong to
+// some other node, so those nodes are dropped from every member's table first. clusterDelNode()
+// in src/cluster_legacy.c calls clusterDelSlot() for every slot the node serves, which leaves them
+// unassigned, and the CLUSTER FORGET documentation adds the 60 second ban against gossip bringing
+// the node back. The slots are then added on the leader of the desired shard whose range holds
+// them. Each run of unserved slots is cut along the desired ranges, so the reshard that follows
+// has nothing to move for them.
+//
+// A cluster that serves no slot at all is a new one, which claimSlots forms. The caller makes sure
+// every member answered. Unserved slots are read from what the members claim, so a pass that
+// stopped halfway resumes with the slots that are still open.
+func reclaimLostSlots(
+	ctx context.Context, dial dialer, in instance, creds credentials, view clusterView, shards int32,
+) (bool, error) {
+	owner := view.owners()
+	if served := covered(owner); served == 0 || served == valkey.TotalSlots {
+		return false, nil
+	}
+
+	var lost []string
+	for _, node := range departedNodes(view) {
+		lost = append(lost, node.ID)
+	}
+	if err := forgetNodes(ctx, dial, in, creds, view, lost); err != nil {
+		return false, err
+	}
+
+	ranges, err := valkey.SlotRanges(shards)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errInvalidSpec, err)
+	}
+
+	reclaimed := false
+	for _, run := range unservedRuns(owner) {
+		for index, desired := range ranges {
+			piece := valkey.SlotRange{From: max(run.From, desired.From), To: min(run.To, desired.To)}
+			if piece.From > piece.To {
+				continue
+			}
+			leader, ok := view.leader(int32(index))
+			if !ok {
+				return reclaimed, fmt.Errorf("%w: shard %d has no primary to take slots %d-%d",
+					errUnreachable, index, piece.From, piece.To)
+			}
+
+			conn, err := dialClusterMember(dial, in, creds, leader.Pod)
+			if err != nil {
+				return reclaimed, err
+			}
+			err = conn.ClusterAddSlots(ctx, piece)
+			conn.Close()
+			if err != nil {
+				return reclaimed, fmt.Errorf("reassign slots %d-%d to %s: %w", piece.From, piece.To, leader.Pod, err)
+			}
+			reclaimed = true
+		}
+	}
+	return reclaimed, nil
+}
+
+// unservedRuns are the runs of slots no member serves.
+func unservedRuns(owner []int32) []valkey.SlotRange {
+	var runs []valkey.SlotRange
+	for slot := 0; slot < len(owner); slot++ {
+		if owner[slot] != valkey.Unassigned {
+			continue
+		}
+		if last := len(runs) - 1; last >= 0 && runs[last].To == slot-1 {
+			runs[last].To = slot
+			continue
+		}
+		runs = append(runs, valkey.SlotRange{From: slot, To: slot})
+	}
+	return runs
+}
+
+// handOffRemovedPrimaries fails a shard's primary over to a replica that survives a smaller
+// replica count, when the primary sits on an ordinal the smaller count removes, and reports whether
+// it asked for any handover.
+//
+// The StatefulSet controller removes the highest ordinals on a scale down whatever the update
+// strategy is, so OnDelete does not protect a primary there. The count is lowered only in a pass
+// that finds every primary on a surviving ordinal. CLUSTER FAILOVER without an option is the
+// coordinated form, see cmdClusterFailover, so writes the primary acknowledged reach the replica
+// first. The failover completes asynchronously, which is why the next pass reads the members again.
+func handOffRemovedPrimaries(
+	ctx context.Context, dial dialer, in instance, creds credentials, view clusterView, sets, perShard int32,
+) (bool, error) {
+	handed := false
+	for index := range sets {
+		leader, ok := view.leader(index)
+		if !ok {
+			return handed, fmt.Errorf("%w: shard %d has no primary, replicas are not removed", errUnreachable, index)
+		}
+		if leader.Ordinal < perShard {
+			continue
+		}
+
+		var survivor clusterMember
+		found := false
+		for _, member := range view.shard(index) {
+			if member.Ordinal < perShard && !member.primary() &&
+				member.Self.PrimaryID == leader.Self.ID && member.Replication.LinkUp {
+				survivor, found = member, true
+				break
+			}
+		}
+		if !found {
+			return handed, fmt.Errorf("%w: %s is the primary of shard %d and no replica that stays is in sync",
+				errUnreachable, leader.Pod, index)
+		}
+
+		conn, err := dialClusterMember(dial, in, creds, survivor.Pod)
+		if err != nil {
+			return handed, err
+		}
+		err = conn.ClusterFailover(ctx)
+		conn.Close()
+		if err != nil {
+			return handed, fmt.Errorf("hand %s over to %s: %w", leader.Pod, survivor.Pod, err)
+		}
+		handed = true
+	}
+	return handed, nil
+}
+
+// serves reports whether the member is a primary that serves the slot.
+func (m clusterMember) serves(slot int) bool {
+	if !m.primary() {
+		return false
+	}
+	for _, slots := range m.Self.Slots {
+		if slots.From <= slot && slot <= slots.To {
+			return true
+		}
+	}
+	return false
+}
+
+// memberByID finds the member that answered with the node id.
+func (v clusterView) memberByID(id string) (clusterMember, bool) {
+	for _, member := range v.Members {
+		if member.Self.ID == id {
+			return member, true
+		}
+	}
+	return clusterMember{}, false
+}
+
+// resumeOpenSlots finishes the moves a failed pass left open, and reports whether it did any.
+//
+// The CLUSTER NODES documentation puts the importing and migrating marks on the node's own line,
+// as [slot->-target] on the source and [slot-<-source] on the target, so the node table does say
+// where a move was going. Each open slot is taken from the line that carries it, whichever end
+// that is, and the move is run again from the start: marking a slot importing or migrating again
+// is harmless, the keys still on the source are the ones left to move, and the slot is assigned
+// last. A peer that no member answers for cannot be resumed to, and is reported.
+func resumeOpenSlots(
+	ctx context.Context, dial dialer, in instance, creds credentials, view clusterView,
+) (bool, error) {
+	seen := map[int]struct{}{}
+	resumed := false
+	for _, member := range view.Members {
+		for _, open := range member.Self.Open {
+			if _, done := seen[open.Slot]; done {
+				continue
+			}
+			seen[open.Slot] = struct{}{}
+
+			sourceID, targetID := member.Self.ID, open.Peer
+			if open.Importing {
+				sourceID, targetID = open.Peer, member.Self.ID
+			}
+			source, ok := view.memberByID(sourceID)
+			if !ok {
+				return resumed, fmt.Errorf("%w: slot %d is open and its source %s does not answer",
+					errSlotsIncomplete, open.Slot, sourceID)
+			}
+			target, ok := view.memberByID(targetID)
+			if !ok {
+				return resumed, fmt.Errorf("%w: slot %d is open and its target %s does not answer",
+					errSlotsIncomplete, open.Slot, targetID)
+			}
+			if err := finishMove(ctx, dial, in, creds, open.Slot, source, target); err != nil {
+				return resumed, err
+			}
+			resumed = true
+		}
+	}
+	return resumed, nil
+}
+
+// finishMove completes one slot move that was started earlier.
+//
+// When the target already serves the slot, only the source still has the mark: the CLUSTER SETSLOT
+// documentation orders the target first and the source second, so the interrupted step was the
+// second. The source is told the owner, which clears its migrating mark. Otherwise the whole move
+// runs again.
+func finishMove(
+	ctx context.Context, dial dialer, in instance, creds credentials, slot int, source, target clusterMember,
+) error {
+	if !target.serves(slot) {
+		return migrateSlot(ctx, dial, in, creds, slot, source, target)
+	}
+
+	src, err := dialClusterMember(dial, in, creds, source.Pod)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if err := src.ClusterSetSlotNode(ctx, slot, target.Self.ID); err != nil {
+		return fmt.Errorf("assign slot %d to %s on %s: %w", slot, target.Pod, source.Pod, err)
 	}
 	return nil
 }
@@ -612,8 +859,8 @@ func reshard(
 //
 // A failure before any key has moved rolls both marks back with SETSLOT STABLE. A failure while
 // keys move leaves the marks in place: some keys already live on the target, and a stable slot on
-// the source would hide them. The reconciler then stops resharding and reports the open slot,
-// because closing it needs to know where the keys went, which the node table does not say.
+// the source would hide them. The node's own CLUSTER NODES line reports the open slot and the node
+// on the other side, so the next pass reads that and runs the move again, see resumeOpenSlots.
 func migrateSlot(
 	ctx context.Context, dial dialer, in instance, creds credentials, slot int,
 	source, target clusterMember,
@@ -643,8 +890,9 @@ func migrateSlot(
 		return rollback(fmt.Errorf("mark slot %d migrating on %s: %w", slot, source.Pod, err))
 	}
 
-	// MIGRATE connects from the source to the target. With TLS on, the documentation of
-	// tls-cluster says migration uses TLS as well, so the TLS port is the one it is given.
+	// MIGRATE connects from the source to the target. migrateGetSocket() in src/cluster.c creates
+	// the connection with connTypeOfCluster(), which is TLS under tls-cluster, so with TLS on the
+	// TLS port is the one it is given.
 	host := valkey.PodFQDN(target.Pod, valkey.HeadlessServiceName(in.Name), in.Namespace)
 	port := memberPort(in.Spec.TLS)
 	for {
@@ -707,18 +955,20 @@ func removableShards(view clusterView, shards, sets int32, allowDataLoss bool) (
 // existingShardSets returns how many shard StatefulSets exist, as one past the highest index.
 //
 // A shard above the desired count stays until it is drained, so the StatefulSets to keep are the
-// desired ones and every one still standing above them.
-func existingShardSets(ctx context.Context, c client.Client, name, namespace string) (int32, error) {
+// desired ones and every one still standing above them. The second result is the largest pod
+// count any of them has, which a lower replicasPerShard may not cut until the primaries are off
+// the ordinals it removes.
+func existingShardSets(ctx context.Context, c client.Client, name, namespace string) (int32, int32, error) {
 	var sets appsv1.StatefulSetList
 	if err := c.List(ctx, &sets,
 		client.InNamespace(namespace),
 		client.MatchingLabels(valkey.SelectorLabels(name, valkey.TopologyCluster, valkey.ComponentValkey)),
 	); err != nil {
-		return 0, fmt.Errorf("list shard statefulsets: %w", err)
+		return 0, 0, fmt.Errorf("list shard statefulsets: %w", err)
 	}
 
 	prefix := name + "-shard-"
-	count := int32(0)
+	count, width := int32(0), int32(0)
 	for _, set := range sets.Items {
 		suffix, ok := strings.CutPrefix(set.Name, prefix)
 		if !ok {
@@ -731,8 +981,30 @@ func existingShardSets(ctx context.Context, c client.Client, name, namespace str
 		if int32(index)+1 > count {
 			count = int32(index) + 1
 		}
+		if set.Spec.Replicas != nil {
+			width = max(width, *set.Spec.Replicas)
+		}
 	}
-	return count, nil
+	return count, width, nil
+}
+
+// applyShardSet applies the StatefulSet of one shard with the given pod count.
+func applyShardSet(
+	ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object,
+	in instance, configHash string, index, replicas int32,
+) error {
+	set := valkey.MemberStatefulSet(valkey.MemberOptions{
+		Instance:   in.Name,
+		Namespace:  in.Namespace,
+		Topology:   in.Topology,
+		Replicas:   replicas,
+		Spec:       in.Spec,
+		ConfigHash: configHash,
+		Labels:     in.Labels,
+		Name:       valkey.ShardName(in.Name, index),
+		Shard:      ptr.To(index),
+	})
+	return apply(ctx, c, scheme, owner, set)
 }
 
 // shardStatuses is the per shard view the status publishes.
@@ -759,9 +1031,9 @@ func shardStatuses(view clusterView, sets int32) []valkeyv1alpha1.ShardStatus {
 
 // clusterFailover hands a shard's primary role to one of its replicas, for rollUpgrade.
 //
-// FAILOVER is refused in cluster mode according to its documentation, so the handover is CLUSTER
-// FAILOVER issued on a replica of the primary, which takes over the primary's slots once it has
-// caught up. The replica is one that follows the primary and has its link up.
+// The handover is CLUSTER FAILOVER issued on a replica of the primary, which takes over the
+// primary's slots once it has caught up. The CLUSTER FAILOVER documentation says the command can
+// only be sent to a replica. The replica is one that follows the primary and has its link up.
 func clusterFailover(dial dialer, in instance, creds credentials, view clusterView) failoverFunc {
 	return func(ctx context.Context, primary string) error {
 		var primaryID string

@@ -95,13 +95,19 @@ func (r *ValkeyClusterReconciler) reconcile(
 
 	// A shard above the desired count stays until its slots have moved off, so the sets kept are
 	// the desired ones and every one still standing above them.
-	existing, err := existingShardSets(ctx, r.Client, instance.Name, instance.Namespace)
+	existing, held, err := existingShardSets(ctx, r.Client, instance.Name, instance.Namespace)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	sets := max(spec.Shards, existing)
 
-	in := newInstance(instance, valkey.TopologyCluster, spec.ValkeyCommonSpec, sets*perShard)
+	// A lower replicasPerShard does not shrink a StatefulSet here. The StatefulSet controller
+	// removes the highest ordinals first whatever the update strategy is, and a primary may sit
+	// on one of them. The pod count stays where it is until converge has moved every primary
+	// below the new count and applies the smaller one itself.
+	width := max(perShard, held)
+
+	in := newInstance(instance, valkey.TopologyCluster, spec.ValkeyCommonSpec, sets*width)
 
 	creds, err := resolveAuth(ctx, r.Client, r.Scheme, instance, spec.Auth, in.Labels)
 	if err != nil {
@@ -121,18 +127,7 @@ func (r *ValkeyClusterReconciler) reconcile(
 	}
 
 	for index := range sets {
-		set := valkey.MemberStatefulSet(valkey.MemberOptions{
-			Instance:   in.Name,
-			Namespace:  in.Namespace,
-			Topology:   in.Topology,
-			Replicas:   perShard,
-			Spec:       in.Spec,
-			ConfigHash: configHash,
-			Labels:     in.Labels,
-			Name:       valkey.ShardName(in.Name, index),
-			Shard:      ptr.To(index),
-		})
-		if err := apply(ctx, r.Client, r.Scheme, instance, set); err != nil {
+		if err := applyShardSet(ctx, r.Client, r.Scheme, instance, in, configHash, index, width); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -181,7 +176,11 @@ func (r *ValkeyClusterReconciler) converge(
 	perShard := spec.ReplicasPerShard + 1
 	converging := ctrl.Result{RequeueAfter: requeueConverging}
 
-	view := readCluster(ctx, r.Dialer, in, creds, sets, perShard)
+	// The pods that exist, which is more than perShard while a replica count is being lowered.
+	// in.Replicas is sets times that width, see reconcile.
+	width := max(perShard, in.Replicas/max(sets, 1))
+
+	view := readCluster(ctx, r.Dialer, in, creds, sets, width)
 	publishCluster(status, view, sets)
 
 	for index := range sets {
@@ -192,7 +191,7 @@ func (r *ValkeyClusterReconciler) converge(
 
 	if len(view.Members) == 0 {
 		setReady(&status.Conditions, generation, false, ReasonWaitingForMembers,
-			fmt.Sprintf("0 of %d members answer", sets*perShard))
+			fmt.Sprintf("0 of %d members answer", sets*width))
 		return converging, nil
 	}
 
@@ -231,6 +230,20 @@ func (r *ValkeyClusterReconciler) converge(
 		return converging, fmt.Errorf("%w: %v", errUnreachable, view.Unreachable)
 	}
 
+	if spec.AllowDataLossOnScaleIn && sets == spec.Shards {
+		// A shard removed with data loss accepted leaves its slots assigned to nodes that no pod
+		// answers for. Without this the cluster never serves all slots again.
+		reclaimed, err := reclaimLostSlots(ctx, r.Dialer, in, creds, view, spec.Shards)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if reclaimed {
+			setReady(&status.Conditions, generation, false, ReasonProgressing,
+				"assigning the slots of removed shards")
+			return converging, nil
+		}
+	}
+
 	claimed, err := claimSlots(ctx, r.Dialer, in, creds, view, spec.Shards)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -249,6 +262,31 @@ func (r *ValkeyClusterReconciler) converge(
 		return converging, nil
 	}
 
+	if width > perShard && !view.migrating() {
+		// The primary of a shard must sit on an ordinal that stays before a pod is removed. The
+		// handover is its own pass, and the smaller count is applied in a later one that reads
+		// the members again, see handOffRemovedPrimaries. An open slot is finished first.
+		handed, err := handOffRemovedPrimaries(ctx, r.Dialer, in, creds, view, sets, perShard)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if handed {
+			setReady(&status.Conditions, generation, false, ReasonProgressing,
+				"handing primaries over before removing replicas")
+			return converging, nil
+		}
+
+		_, configHash := renderMemberConfig(in, creds)
+		for index := range sets {
+			if err := applyShardSet(ctx, r.Client, r.Scheme, instance, in, configHash, index, perShard); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		setReady(&status.Conditions, generation, false, ReasonProgressing,
+			fmt.Sprintf("removing replicas down to %d per shard", spec.ReplicasPerShard))
+		return converging, nil
+	}
+
 	if err := forgetDeparted(ctx, r.Dialer, in, creds, view); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -264,11 +302,15 @@ func (r *ValkeyClusterReconciler) converge(
 
 	if view.migrating() {
 		// A slot left importing or migrating by an interrupted move may already have keys on
-		// both sides. The plan only knows the owner, not where the move was going, so starting
-		// another one could assign the slot to a third shard and strand those keys. A pass that
-		// fails while keys move leaves the slot open on purpose, see migrateSlot.
-		return converging, fmt.Errorf("%w: a slot is importing or migrating, close it before resharding",
-			errSlotsIncomplete)
+		// both sides, and the plan only knows the owner. The node's own CLUSTER NODES line says
+		// where the move was going, so it is finished before any new one starts, see
+		// resumeOpenSlots. A pass that fails while keys move leaves the slot open on purpose.
+		if _, err := resumeOpenSlots(ctx, r.Dialer, in, creds, view); err != nil {
+			return ctrl.Result{}, err
+		}
+		setReady(&status.Conditions, generation, false, ReasonProgressing, "finishing an interrupted slot move")
+		status.ReshardInProgress = true
+		return converging, nil
 	}
 
 	outcome, err := reshard(ctx, r.Dialer, in, creds, view, spec.Shards, reshardApproved(instance))

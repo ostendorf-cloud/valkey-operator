@@ -705,3 +705,242 @@ func TestConvergeReshardStatus(t *testing.T) {
 		})
 	}
 }
+
+// moveLeader makes the member at the ordinal the primary of its shard in every table, the way a
+// completed failover leaves them. The shard starts with ordinal zero as its primary.
+func moveLeader(members map[string]*fakeMember, shard, ordinal int32) {
+	oldID, newID := nodeID(shard, 0), nodeID(shard, ordinal)
+
+	var slots []valkey.SlotRange
+	for _, member := range members {
+		for _, node := range member.Nodes {
+			if node.ID == oldID {
+				slots = node.Slots
+			}
+		}
+	}
+
+	for _, member := range members {
+		for i := range member.Nodes {
+			node := &member.Nodes[i]
+			switch {
+			case node.ID == newID:
+				node.Role, node.PrimaryID, node.Slots = valkey.RolePrimary, "", slots
+			case node.ID == oldID:
+				node.Role, node.PrimaryID, node.Slots = valkey.RoleReplica, newID, nil
+			case node.PrimaryID == oldID:
+				node.PrimaryID = newID
+			}
+		}
+	}
+	members[shardPod(shard, ordinal)].Replication.Role = valkey.RolePrimary
+	members[shardPod(shard, 0)].Replication.Role = valkey.RoleReplica
+}
+
+func TestHandOffRemovedPrimaries(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		keep        int32
+		primary     int32
+		survivorOff bool
+		want        []string
+		wantErr     error
+	}{
+		{name: "primary stays", keep: 1},
+		{name: "primary on a removed ordinal", keep: 1, primary: 2, want: []string{shardPod(0, 0)}},
+		{name: "primary on a surviving ordinal", keep: 2, primary: 1},
+		{name: "primary on a removed ordinal and no replica in sync", keep: 1, primary: 2, survivorOff: true, wantErr: errUnreachable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFakeCluster()
+			members := buildCluster(t, f, clusterShape{shards: 2, perShard: 3, slotShards: 2, met: true, attached: true})
+			if tt.primary > 0 {
+				moveLeader(members, 0, tt.primary)
+			}
+			if tt.survivorOff {
+				members[shardPod(0, 0)].Replication.LinkUp = false
+			}
+			_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 2, ReplicasPerShard: tt.keep - 1})
+			view := readCluster(context.Background(), f.dialer(), in, credentials{}, 2, 3)
+
+			handed, err := handOffRemovedPrimaries(context.Background(), f.dialer(), in, credentials{}, view, 2, tt.keep)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("handOffRemovedPrimaries() error = %v, want %v", err, tt.wantErr)
+			}
+			if handed != (len(tt.want) > 0) {
+				t.Errorf("handed = %v, want %v", handed, len(tt.want) > 0)
+			}
+			if !slices.Equal(f.ClusterFailedOver, tt.want) {
+				t.Errorf("failed over = %v, want %v", f.ClusterFailedOver, tt.want)
+			}
+		})
+	}
+}
+
+func TestReclaimLostSlots(t *testing.T) {
+	t.Parallel()
+
+	f := newFakeCluster()
+	members := buildCluster(t, f, clusterShape{shards: 4, perShard: 2, slotShards: 4, met: true, attached: true})
+
+	// Shard 3 is gone: its pods no longer answer and the others still list it as failing, with
+	// its slots assigned to it.
+	delete(f.members, shardPod(3, 0))
+	delete(f.members, shardPod(3, 1))
+	delete(members, shardPod(3, 0))
+	delete(members, shardPod(3, 1))
+	for _, member := range members {
+		for i := range member.Nodes {
+			if member.Nodes[i].ID == nodeID(3, 0) || member.Nodes[i].ID == nodeID(3, 1) {
+				member.Nodes[i].Failing = true
+			}
+		}
+	}
+
+	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 3, ReplicasPerShard: 1})
+	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 3, 2)
+
+	reclaimed, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
+	if err != nil {
+		t.Fatalf("reclaimLostSlots() unexpected error: %v", err)
+	}
+	if !reclaimed {
+		t.Fatal("reclaimLostSlots() = false, want the slots of the removed shard assigned")
+	}
+
+	// Every member drops both lost nodes, which unassigns the slots before they are added.
+	if len(f.Forgotten) != 6*2 {
+		t.Errorf("forgotten = %v, want 12 entries", f.Forgotten)
+	}
+
+	// The lost range is given out along the desired layout, so nothing has to move afterwards.
+	four, err := valkey.SlotRanges(4)
+	if err != nil {
+		t.Fatalf("SlotRanges(4): %v", err)
+	}
+	three, err := valkey.SlotRanges(3)
+	if err != nil {
+		t.Fatalf("SlotRanges(3): %v", err)
+	}
+	var want []string
+	for index, desired := range three {
+		from, to := max(four[3].From, desired.From), min(four[3].To, desired.To)
+		if from <= to {
+			want = append(want, fmt.Sprintf("%s:%d-%d", shardPod(int32(index), 0), from, to))
+		}
+	}
+	if !slices.Equal(f.SlotsAdded, want) {
+		t.Errorf("slots added = %v, want %v", f.SlotsAdded, want)
+	}
+}
+
+func TestReclaimLostSlotsLeavesAWholeClusterAlone(t *testing.T) {
+	t.Parallel()
+
+	f := newFakeCluster()
+	buildCluster(t, f, clusterShape{shards: 3, perShard: 2, slotShards: 3, met: true, attached: true})
+	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 3, ReplicasPerShard: 1})
+	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 3, 2)
+
+	reclaimed, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, 3)
+	if err != nil || reclaimed {
+		t.Fatalf("reclaimLostSlots() = %v, %v, want false and no error", reclaimed, err)
+	}
+	if len(f.SlotsAdded) != 0 || len(f.Forgotten) != 0 {
+		t.Errorf("added %v, forgotten %v, want nothing", f.SlotsAdded, f.Forgotten)
+	}
+}
+
+// openSlot marks a slot importing or migrating on the member's own line of its node table.
+func openSlot(member *fakeMember, open valkey.OpenSlot) {
+	for i := range member.Nodes {
+		if member.Nodes[i].ID == member.NodeID {
+			member.Nodes[i].Migrating = true
+			member.Nodes[i].Open = append(member.Nodes[i].Open, open)
+		}
+	}
+}
+
+func TestResumeOpenSlots(t *testing.T) {
+	t.Parallel()
+
+	source, target := shardPod(0, 0), shardPod(1, 0)
+	tests := []struct {
+		name    string
+		prepare func(members map[string]*fakeMember)
+		want    []string
+		wantErr error
+	}{
+		{
+			name: "marked migrating on the source",
+			prepare: func(members map[string]*fakeMember) {
+				openSlot(members[source], valkey.OpenSlot{Slot: 0, Peer: nodeID(1, 0)})
+			},
+			want: []string{
+				target + ":importing:0:" + nodeID(0, 0),
+				source + ":migrating:0:" + nodeID(1, 0),
+				target + ":node:0:" + nodeID(1, 0),
+				source + ":node:0:" + nodeID(1, 0),
+			},
+		},
+		{
+			name: "marked importing on the target",
+			prepare: func(members map[string]*fakeMember) {
+				openSlot(members[target], valkey.OpenSlot{Slot: 0, Peer: nodeID(0, 0), Importing: true})
+			},
+			want: []string{
+				target + ":importing:0:" + nodeID(0, 0),
+				source + ":migrating:0:" + nodeID(1, 0),
+				target + ":node:0:" + nodeID(1, 0),
+				source + ":node:0:" + nodeID(1, 0),
+			},
+		},
+		{
+			name: "target already serves the slot",
+			prepare: func(members map[string]*fakeMember) {
+				openSlot(members[source], valkey.OpenSlot{Slot: 0, Peer: nodeID(1, 0)})
+				for i := range members[target].Nodes {
+					if node := &members[target].Nodes[i]; node.ID == nodeID(1, 0) {
+						node.Slots = append(node.Slots, valkey.SlotRange{From: 0, To: 0})
+					}
+				}
+			},
+			want: []string{source + ":node:0:" + nodeID(1, 0)},
+		},
+		{
+			name: "peer does not answer",
+			prepare: func(members map[string]*fakeMember) {
+				openSlot(members[source], valkey.OpenSlot{Slot: 0, Peer: "gone"})
+			},
+			wantErr: errSlotsIncomplete,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFakeCluster()
+			members := buildCluster(t, f, clusterShape{shards: 2, perShard: 1, slotShards: 2, met: true})
+			members[source].KeysBySlot[0] = []string{"a", "b"}
+			tt.prepare(members)
+			_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 2})
+			view := readCluster(context.Background(), f.dialer(), in, credentials{}, 2, 1)
+
+			resumed, err := resumeOpenSlots(context.Background(), f.dialer(), in, credentials{}, view)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("resumeOpenSlots() error = %v, want %v", err, tt.wantErr)
+			}
+			if resumed != (tt.wantErr == nil) {
+				t.Errorf("resumed = %v, want %v", resumed, tt.wantErr == nil)
+			}
+			if !slices.Equal(f.SlotOps, tt.want) {
+				t.Errorf("slot ops = %v, want %v", f.SlotOps, tt.want)
+			}
+		})
+	}
+}

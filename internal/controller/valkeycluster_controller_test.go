@@ -90,6 +90,43 @@ var _ = Describe("ValkeyCluster controller", func() {
 		Expect(ready.Reason).To(Equal(ReasonWaitingForMembers))
 	})
 
+	It("keeps the pods of a shard while no member confirms its primary is on a surviving ordinal", func() {
+		create()
+
+		_, err := reconciler.Reconcile(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+
+		// The StatefulSet controller removes the highest ordinals, and the primary may be one of
+		// them, so a lower count waits for the members. No member answers here.
+		var instance valkeyv1alpha1.ValkeyCluster
+		Expect(get(&instance, name)).To(Succeed())
+		instance.Spec.ReplicasPerShard = 0
+		Expect(k8sClient.Update(ctx, &instance)).To(Succeed())
+
+		_, err = reconciler.Reconcile(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+
+		for index := range int32(3) {
+			var set appsv1.StatefulSet
+			Expect(get(&set, valkey.ShardName(name, index))).To(Succeed())
+			Expect(set.Spec.Replicas).To(Equal(ptr.To(int32(2))))
+		}
+
+		// A higher count applies at once.
+		Expect(get(&instance, name)).To(Succeed())
+		instance.Spec.ReplicasPerShard = 2
+		Expect(k8sClient.Update(ctx, &instance)).To(Succeed())
+
+		_, err = reconciler.Reconcile(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+
+		for index := range int32(3) {
+			var set appsv1.StatefulSet
+			Expect(get(&set, valkey.ShardName(name, index))).To(Succeed())
+			Expect(set.Spec.Replicas).To(Equal(ptr.To(int32(3))))
+		}
+	})
+
 	It("writes nothing on a second pass with unchanged input", func() {
 		create()
 
