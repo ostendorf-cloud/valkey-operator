@@ -23,8 +23,8 @@ type SentinelSpec struct {
 	Replicas int32 `json:"replicas,omitempty"`
 
 	// quorum is how many sentinels must agree the primary is unreachable before a failover
-	// starts. The schema enforces a majority, because a non majority quorum permits two
-	// partitions to elect two primaries and silently diverge.
+	// starts. It must not exceed sentinel.replicas. The schema also enforces a majority, because
+	// a non majority quorum permits two partitions to elect two primaries and silently diverge.
 	// +optional
 	// +kubebuilder:default=2
 	// +kubebuilder:validation:Minimum=1

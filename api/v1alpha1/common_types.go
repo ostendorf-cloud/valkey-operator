@@ -43,8 +43,9 @@ type PersistenceSpec struct {
 	// +kubebuilder:default=false
 	Enabled bool `json:"enabled"`
 
-	// size is the volume requested per member. Immutable once a claim exists, because a
-	// StatefulSet volume claim template cannot be changed in place.
+	// size is the volume requested per member. Treat it as fixed once the instance has volumes.
+	// The operator only renders the volume claim template. It never patches or resizes an existing
+	// claim, and Kubernetes does not change a StatefulSet volume claim template in place.
 	// +optional
 	Size *resource.Quantity `json:"size,omitempty"`
 
@@ -59,7 +60,8 @@ type PersistenceSpec struct {
 	AccessModes []corev1.PersistentVolumeAccessMode `json:"accessModes,omitempty"`
 
 	// appendOnly enables the append only file. Durable to the last fsync rather than to the last
-	// snapshot, at the cost of write throughput.
+	// snapshot, at the cost of write throughput. Defaults to true, and takes effect only while
+	// enabled is true: with persistence off the append only file stays off.
 	// +optional
 	// +kubebuilder:default=true
 	AppendOnly bool `json:"appendOnly"`
@@ -70,8 +72,9 @@ type PersistenceSpec struct {
 	// +kubebuilder:validation:Enum=always;everysec;no
 	AppendFsync string `json:"appendFsync,omitempty"`
 
-	// snapshotRules are the RDB save points, in the "<seconds> <changes>" form Valkey expects. An
-	// empty list disables snapshotting, which is only safe with appendOnly on.
+	// snapshotRules are the RDB save points, in the "<seconds> <changes>" form Valkey expects.
+	// There is no default. The empty list disables snapshotting, which is only safe with appendOnly
+	// on.
 	// +optional
 	// +listType=atomic
 	SnapshotRules []string `json:"snapshotRules,omitempty"`
@@ -146,7 +149,8 @@ type MetricsSpec struct {
 	// +kubebuilder:default=false
 	Enabled bool `json:"enabled"`
 
-	// image is the exporter image, pinned by the operator default and overridable here.
+	// image is the exporter image. Empty runs the operator's default, a pinned redis_exporter
+	// release from docker.io/oliver006. Set it for a mirror or a private registry.
 	// +optional
 	Image string `json:"image,omitempty"`
 
@@ -168,7 +172,8 @@ type S3Spec struct {
 	// +kubebuilder:validation:MinLength=1
 	Bucket string `json:"bucket"`
 
-	// region of the bucket.
+	// region of the bucket. Empty leaves AWS_REGION unset in the job, so the aws CLI applies its
+	// own region resolution. Set it for AWS S3.
 	// +optional
 	Region string `json:"region,omitempty"`
 
@@ -210,8 +215,9 @@ type BackupSpec struct {
 	// +optional
 	S3 *S3Spec `json:"s3,omitempty"`
 
-	// uploaderImage provides the aws CLI the backup and restore jobs call. The operator pins a
-	// default; set this for a mirror or a private registry.
+	// uploaderImage provides the aws CLI the backup and restore jobs call. Empty runs the
+	// operator's default, a pinned amazon/aws-cli release from docker.io. Set this for a mirror
+	// or a private registry.
 	// +optional
 	UploaderImage string `json:"uploaderImage,omitempty"`
 }
@@ -354,17 +360,15 @@ type ValkeyCommonSpec struct {
 	ImagePullSecrets []corev1.LocalObjectReference `json:"imagePullSecrets,omitempty"`
 
 	// resources requested per Valkey member. A memory request below maxmemory is how an instance
-	// gets itself OOM killed, so the operator derives maxmemory from the limit when one is set.
+	// gets itself OOM killed, so the operator sets maxmemory to 80 percent of the memory limit.
+	// Without a memory limit it sets no maxmemory.
 	// +optional
 	Resources corev1.ResourceRequirements `json:"resources,omitzero"`
 
-	// maxmemoryPolicy decides what Valkey does when the derived maxmemory is reached.
-	//
-	// This is in the API rather than left to spec.config because it is the one setting where the
-	// right answer depends on what the instance is for, and the operator cannot tell. noeviction
-	// turns a full instance into write errors, which is correct for a data store whose contents
-	// must not vanish and wrong for a cache, where evicting the coldest key is the whole point.
-	// The default is the safe one: losing writes is louder than losing data.
+	// maxmemoryPolicy decides what Valkey does when the derived maxmemory is reached. The default
+	// noeviction turns a full instance into write errors, which suits a data store whose contents
+	// must not vanish. For a cache, choose an eviction policy such as allkeys-lru. The policy
+	// applies only when maxmemory is set, which needs a memory limit in resources.
 	// +optional
 	// +kubebuilder:default=noeviction
 	// +kubebuilder:validation:Enum=noeviction;allkeys-lru;allkeys-lfu;allkeys-random;volatile-lru;volatile-lfu;volatile-random;volatile-ttl
@@ -381,10 +385,6 @@ type ValkeyCommonSpec struct {
 	Persistence PersistenceSpec `json:"persistence,omitzero"`
 
 	// auth is the client password. On by default.
-	//
-	// The empty object default is load bearing: a nested default only applies once the parent is
-	// present, so without it a spec that omits auth entirely would leave authentication off
-	// rather than on.
 	// +optional
 	// +kubebuilder:default={}
 	Auth AuthSpec `json:"auth,omitzero"`
@@ -407,9 +407,6 @@ type ValkeyCommonSpec struct {
 	Restore *RestoreSpec `json:"restore,omitempty"`
 
 	// placement controls scheduling and the disruption budget.
-	//
-	// Defaulted to an empty object for the same reason as auth: the anti affinity and the
-	// disruption budget are on by default, and a nested default needs its parent to exist.
 	// +optional
 	// +kubebuilder:default={}
 	Placement PlacementSpec `json:"placement,omitzero"`

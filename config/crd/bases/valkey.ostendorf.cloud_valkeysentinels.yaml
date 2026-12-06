@@ -68,12 +68,7 @@ spec:
             properties:
               auth:
                 default: {}
-                description: |-
-                  auth is the client password. On by default.
-
-                  The empty object default is load bearing: a nested default only applies once the parent is
-                  present, so without it a spec that omits auth entirely would leave authentication off
-                  rather than on.
+                description: auth is the client password. On by default.
                 properties:
                   enabled:
                     default: true
@@ -150,7 +145,9 @@ spec:
                           one bucket can hold several instances.
                         type: string
                       region:
-                        description: region of the bucket.
+                        description: |-
+                          region of the bucket. Empty leaves AWS_REGION unset in the job, so the aws CLI applies its
+                          own region resolution. Set it for AWS S3.
                         type: string
                     required:
                     - bucket
@@ -162,8 +159,9 @@ spec:
                     type: string
                   uploaderImage:
                     description: |-
-                      uploaderImage provides the aws CLI the backup and restore jobs call. The operator pins a
-                      default; set this for a mirror or a private registry.
+                      uploaderImage provides the aws CLI the backup and restore jobs call. Empty runs the
+                      operator's default, a pinned amazon/aws-cli release from docker.io. Set this for a mirror
+                      or a private registry.
                     type: string
                 type: object
                 x-kubernetes-validations:
@@ -205,13 +203,10 @@ spec:
               maxmemoryPolicy:
                 default: noeviction
                 description: |-
-                  maxmemoryPolicy decides what Valkey does when the derived maxmemory is reached.
-
-                  This is in the API rather than left to spec.config because it is the one setting where the
-                  right answer depends on what the instance is for, and the operator cannot tell. noeviction
-                  turns a full instance into write errors, which is correct for a data store whose contents
-                  must not vanish and wrong for a cache, where evicting the coldest key is the whole point.
-                  The default is the safe one: losing writes is louder than losing data.
+                  maxmemoryPolicy decides what Valkey does when the derived maxmemory is reached. The default
+                  noeviction turns a full instance into write errors, which suits a data store whose contents
+                  must not vanish. For a cache, choose an eviction policy such as allkeys-lru. The policy
+                  applies only when maxmemory is set, which needs a memory limit in resources.
                 enum:
                 - noeviction
                 - allkeys-lru
@@ -230,8 +225,9 @@ spec:
                     description: enabled adds an exporter sidecar to every member.
                     type: boolean
                   image:
-                    description: image is the exporter image, pinned by the operator
-                      default and overridable here.
+                    description: |-
+                      image is the exporter image. Empty runs the operator's default, a pinned redis_exporter
+                      release from docker.io/oliver006. Set it for a mirror or a private registry.
                     type: string
                   resources:
                     description: resources for the exporter sidecar.
@@ -321,7 +317,8 @@ spec:
                     default: true
                     description: |-
                       appendOnly enables the append only file. Durable to the last fsync rather than to the last
-                      snapshot, at the cost of write throughput.
+                      snapshot, at the cost of write throughput. Defaults to true, and takes effect only while
+                      enabled is true: with persistence off the append only file stays off.
                     type: boolean
                   enabled:
                     default: false
@@ -333,14 +330,16 @@ spec:
                     - type: integer
                     - type: string
                     description: |-
-                      size is the volume requested per member. Immutable once a claim exists, because a
-                      StatefulSet volume claim template cannot be changed in place.
+                      size is the volume requested per member. Treat it as fixed once the instance has volumes.
+                      The operator only renders the volume claim template. It never patches or resizes an existing
+                      claim, and Kubernetes does not change a StatefulSet volume claim template in place.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                   snapshotRules:
                     description: |-
-                      snapshotRules are the RDB save points, in the "<seconds> <changes>" form Valkey expects. An
-                      empty list disables snapshotting, which is only safe with appendOnly on.
+                      snapshotRules are the RDB save points, in the "<seconds> <changes>" form Valkey expects.
+                      There is no default. The empty list disables snapshotting, which is only safe with appendOnly
+                      on.
                     items:
                       type: string
                     type: array
@@ -356,11 +355,7 @@ spec:
                   rule: '!self.enabled || has(self.size)'
               placement:
                 default: {}
-                description: |-
-                  placement controls scheduling and the disruption budget.
-
-                  Defaulted to an empty object for the same reason as auth: the anti affinity and the
-                  disruption budget are on by default, and a nested default needs its parent to exist.
+                description: placement controls scheduling and the disruption budget.
                 properties:
                   antiAffinity:
                     default: Preferred
@@ -628,7 +623,8 @@ spec:
               resources:
                 description: |-
                   resources requested per Valkey member. A memory request below maxmemory is how an instance
-                  gets itself OOM killed, so the operator derives maxmemory from the limit when one is set.
+                  gets itself OOM killed, so the operator sets maxmemory to 80 percent of the memory limit.
+                  Without a memory limit it sets no maxmemory.
                 properties:
                   claims:
                     description: |-
@@ -722,7 +718,9 @@ spec:
                           one bucket can hold several instances.
                         type: string
                       region:
-                        description: region of the bucket.
+                        description: |-
+                          region of the bucket. Empty leaves AWS_REGION unset in the job, so the aws CLI applies its
+                          own region resolution. Set it for AWS S3.
                         type: string
                     required:
                     - bucket
@@ -758,8 +756,8 @@ spec:
                     default: 2
                     description: |-
                       quorum is how many sentinels must agree the primary is unreachable before a failover
-                      starts. The schema enforces a majority, because a non majority quorum permits two
-                      partitions to elect two primaries and silently diverge.
+                      starts. It must not exceed sentinel.replicas. The schema also enforces a majority, because
+                      a non majority quorum permits two partitions to elect two primaries and silently diverge.
                     format: int32
                     minimum: 1
                     type: integer

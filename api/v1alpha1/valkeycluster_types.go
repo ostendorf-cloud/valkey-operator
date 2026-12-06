@@ -51,7 +51,9 @@ type ValkeyClusterSpec struct {
 	// +kubebuilder:validation:Maximum=5
 	ReplicasPerShard int32 `json:"replicasPerShard,omitempty"`
 
-	// reshardPolicy decides whether a shard count change migrates slots on its own.
+	// reshardPolicy decides whether a shard count change migrates slots on its own. Under Manual
+	// the change waits until the resource carries the annotation
+	// valkey.ostendorf.cloud/approve-shards with the new shard count as its value.
 	// +optional
 	// +kubebuilder:default=Automatic
 	ReshardPolicy ReshardPolicy `json:"reshardPolicy,omitempty"`
