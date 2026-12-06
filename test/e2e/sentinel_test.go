@@ -39,7 +39,7 @@ var _ = Describe("ValkeySentinel", Ordered, func() {
 		GinkgoHelper()
 		Eventually(func(g Gomega) {
 			vs := get(g)
-			g.Expect(ready(vs.Status.Conditions, vs.Generation)).To(BeTrue(), "Ready condition")
+			g.Expect(ready(vs.Status.Conditions, vs.Generation)).To(BeTrue(), "Ready condition: %s", readyState(vs.Status.Conditions))
 			g.Expect(vs.Status.Primary).NotTo(BeEmpty())
 			g.Expect(vs.Status.QuorumReachable).To(BeTrue())
 			g.Expect(vs.Status.ReadySentinels).To(BeEquivalentTo(sentinel))

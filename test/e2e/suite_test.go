@@ -114,7 +114,46 @@ var _ = ReportAfterEach(func(report SpecReport) {
 		}
 		collectNamespace(dir, ns)
 	}
+	printFailureSummary()
 })
+
+// printFailureSummary puts the state that explains a failed spec into the job log, so a first look
+// needs no artifact download: the pods of the scenario namespace and the tail of the operator log.
+func printFailureSummary() {
+	w := GinkgoWriter
+	if currentNamespace != "" {
+		var pods corev1.PodList
+		if err := k8s.List(ctx, &pods, client.InNamespace(currentNamespace)); err == nil {
+			fmt.Fprintf(w, "--- pods in %s\n", currentNamespace)
+			for i := range pods.Items {
+				p := &pods.Items[i]
+				restarts := int32(0)
+				readyContainers := 0
+				for _, cs := range p.Status.ContainerStatuses {
+					restarts += cs.RestartCount
+					if cs.Ready {
+						readyContainers++
+					}
+				}
+				fmt.Fprintf(w, "%s phase=%s ready=%d/%d restarts=%d\n",
+					p.Name, p.Status.Phase, readyContainers, len(p.Spec.Containers), restarts)
+			}
+		}
+	}
+
+	tail := int64(60)
+	var pods corev1.PodList
+	if err := k8s.List(ctx, &pods, client.InNamespace(operatorNS)); err != nil {
+		return
+	}
+	for i := range pods.Items {
+		logs, err := clientset.CoreV1().Pods(operatorNS).GetLogs(pods.Items[i].Name, &corev1.PodLogOptions{TailLines: &tail}).DoRaw(ctx)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(w, "--- last %d lines of %s\n%s\n", tail, pods.Items[i].Name, logs)
+	}
+}
 
 // currentNamespace is the namespace of the container that is running, set by newNamespace.
 var currentNamespace string

@@ -47,7 +47,7 @@ var _ = Describe("ValkeyCluster", Ordered, func() {
 		GinkgoHelper()
 		Eventually(func(g Gomega) {
 			vc := get(g)
-			g.Expect(ready(vc.Status.Conditions, vc.Generation)).To(BeTrue(), "Ready condition")
+			g.Expect(ready(vc.Status.Conditions, vc.Generation)).To(BeTrue(), "Ready condition: %s", readyState(vc.Status.Conditions))
 			g.Expect(vc.Status.ReshardInProgress).To(BeFalse())
 			g.Expect(vc.Status.SlotsAssigned).To(BeEquivalentTo(totalSlots))
 			g.Expect(vc.Status.Shards).To(HaveLen(shards))

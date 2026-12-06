@@ -46,7 +46,7 @@ var _ = Describe("ValkeyUser", Ordered, func() {
 		Eventually(func(g Gomega) {
 			var vs valkeyv1alpha1.ValkeyStandalone
 			g.Expect(k8s.Get(ctx, client.ObjectKey{Namespace: ns, Name: target}, &vs)).To(Succeed())
-			g.Expect(ready(vs.Status.Conditions, vs.Generation)).To(BeTrue(), "Ready condition")
+			g.Expect(ready(vs.Status.Conditions, vs.Generation)).To(BeTrue(), "Ready condition: %s", readyState(vs.Status.Conditions))
 		}).WithTimeout(readyWait).WithPolling(pollInterval).Should(Succeed())
 
 		user = &valkeyv1alpha1.ValkeyUser{
@@ -56,7 +56,7 @@ var _ = Describe("ValkeyUser", Ordered, func() {
 				Username:  username,
 				Enabled:   true,
 				ACL: valkeyv1alpha1.ACLSpec{
-					KeyPatterns:  []string{"orders:*"},
+					KeyPatterns: []string{"orders:*"},
 					// PING sits in @fast and @connection, not in @read or @write, and the
 					// specs use it to probe the login.
 					CommandRules: []string{"+@read", "+@write", "+ping"},
@@ -70,7 +70,7 @@ var _ = Describe("ValkeyUser", Ordered, func() {
 		Eventually(func(g Gomega) {
 			var vu valkeyv1alpha1.ValkeyUser
 			g.Expect(k8s.Get(ctx, client.ObjectKeyFromObject(user), &vu)).To(Succeed())
-			g.Expect(ready(vu.Status.Conditions, vu.Generation)).To(BeTrue(), "Ready condition")
+			g.Expect(ready(vu.Status.Conditions, vu.Generation)).To(BeTrue(), "Ready condition: %s", readyState(vu.Status.Conditions))
 			g.Expect(vu.Status.AppliedToMembers).To(BeEquivalentTo(1))
 			g.Expect(vu.Status.PasswordSecretName).To(Equal(valkey.UserSecretName(user)))
 		}).WithTimeout(readyWait).WithPolling(pollInterval).Should(Succeed())

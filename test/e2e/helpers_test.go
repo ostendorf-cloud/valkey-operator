@@ -205,6 +205,16 @@ func ready(conditions []metav1.Condition, generation int64) bool {
 	return cond != nil && cond.Status == metav1.ConditionTrue && cond.ObservedGeneration >= generation
 }
 
+// readyState renders the Ready condition for a failure message, so a timeout names the reason the
+// operator gave instead of only a false.
+func readyState(conditions []metav1.Condition) string {
+	cond := meta.FindStatusCondition(conditions, valkeyv1alpha1.ConditionReady)
+	if cond == nil {
+		return "not set"
+	}
+	return fmt.Sprintf("%s reason=%s generation=%d message=%q", cond.Status, cond.Reason, cond.ObservedGeneration, cond.Message)
+}
+
 // create creates the object and fails the spec when it already exists, so a stale object from an
 // earlier run never passes as a fresh one.
 func create(obj client.Object) {
