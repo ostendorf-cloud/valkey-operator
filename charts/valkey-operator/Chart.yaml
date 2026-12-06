@@ -1,0 +1,13 @@
+apiVersion: v2
+name: valkey-operator
+description: Kubernetes operator for Valkey standalone, sentinel and cluster topologies and ACL users.
+type: application
+# release-me writes both versions. The default image tag follows appVersion.
+version: 0.1.0
+appVersion: 0.1.0
+home: https://github.com/ostendorf-cloud/valkey-operator
+sources:
+  - https://github.com/ostendorf-cloud/valkey-operator
+keywords:
+  - valkey
+  - operator

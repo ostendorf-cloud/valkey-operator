@@ -1,0 +1,104 @@
+# Default values for the valkey-operator chart. values.schema.json validates this file.
+
+# -- Replicas of the manager. More than one needs leaderElection.enabled.
+replicaCount: 1
+
+image:
+  # -- Manager image repository.
+  repository: ghcr.io/ostendorf-cloud/valkey-operator
+  # -- Image tag. Empty uses the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# -- Secrets that hold registry credentials.
+imagePullSecrets: []
+
+# -- Replaces the chart name in resource names.
+nameOverride: ""
+# -- Replaces the whole resource name prefix.
+fullnameOverride: ""
+
+serviceAccount:
+  # -- Create the service account. When false, name must point at an existing one.
+  create: true
+  # -- Service account name. Empty uses the fullname when created, otherwise default.
+  name: ""
+  # -- Annotations of the service account.
+  annotations: {}
+
+# Flags of cmd/valkey-operator, one value each.
+manager:
+  # -- Log level: debug, info, warn or error (flag log-level).
+  logLevel: info
+  # -- Log format: json or text (flag log-format).
+  logFormat: json
+  # -- Namespaces to watch. Empty watches all of them (flag watch-namespaces).
+  # The ClusterRole stays cluster wide either way.
+  watchNamespaces: []
+  # -- Extra arguments appended to the manager command line.
+  extraArgs: []
+
+leaderElection:
+  # -- Elect a leader so only one replica reconciles (flag leader-elect).
+  # Renders the namespaced Role and RoleBinding for the Lease and events.
+  enabled: true
+
+healthProbe:
+  # -- Port of the health and readiness endpoints (flag health-probe-bind-address).
+  port: 8081
+
+metrics:
+  # -- Serve metrics and render the metrics Service. False passes 0 to metrics-bind-address.
+  enabled: true
+  # -- Port of the metrics endpoint (flag metrics-bind-address).
+  port: 8443
+  # -- Serve metrics over HTTPS with authentication and authorization (flag metrics-secure).
+  secure: true
+  service:
+    # -- Type of the metrics Service.
+    type: ClusterIP
+    # -- Annotations of the metrics Service.
+    annotations: {}
+
+# -- Resource requests and limits of the manager container.
+# Helm merges maps key by key: an override changes the keys it names and keeps the others.
+# Set a key to null to drop its default.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# -- Pod security context. The image runs as the distroless nonroot user 65532.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Container security context.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# -- Seconds the manager gets to finish in flight reconciles on shutdown.
+terminationGracePeriodSeconds: 30
+
+# -- Annotations of the manager pods.
+podAnnotations: {}
+# -- Extra labels of the manager pods.
+podLabels: {}
+# -- Priority class of the manager pods.
+priorityClassName: ""
+# -- Node selector of the manager pods.
+nodeSelector: {}
+# -- Tolerations of the manager pods.
+tolerations: []
+# -- Affinity of the manager pods.
+affinity: {}

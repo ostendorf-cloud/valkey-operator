@@ -1,0 +1,974 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: valkeystandalones.valkey.ostendorf.cloud
+spec:
+  group: valkey.ostendorf.cloud
+  names:
+    categories:
+    - valkey
+    kind: ValkeyStandalone
+    listKind: ValkeyStandaloneList
+    plural: valkeystandalones
+    shortNames:
+    - vks
+    singular: valkeystandalone
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.version
+      name: Version
+      type: string
+    - jsonPath: .spec.replicas
+      name: Replicas
+      type: integer
+    - jsonPath: .status.primary
+      name: Primary
+      type: string
+    - jsonPath: .status.persistent
+      name: Persistent
+      type: boolean
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ValkeyStandalone is one Valkey primary with optional read replicas.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of ValkeyStandalone
+            properties:
+              auth:
+                default: {}
+                description: auth is the client password. On by default.
+                properties:
+                  enabled:
+                    default: true
+                    description: enabled turns on requirepass and the matching primary
+                      credentials.
+                    type: boolean
+                  passwordKey:
+                    default: password
+                    description: passwordKey is the key inside the Secret.
+                    type: string
+                  secretRef:
+                    description: |-
+                      secretRef names an existing Secret holding the password. Left empty, the operator generates
+                      one and reports its name in the status, so nothing is ever deployed unauthenticated by
+                      accident. The members restart when the Secret's resourceVersion changes, so any write to it,
+                      including one that touches only a label or an annotation, rolls every member one at a time.
+                      This holds for the generated Secret too.
+                    properties:
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
+              backup:
+                description: backup schedules snapshots to object storage.
+                properties:
+                  enabled:
+                    default: false
+                    description: enabled installs the backup CronJob.
+                    type: boolean
+                  retain:
+                    default: 7
+                    description: |-
+                      retain is how many snapshots are kept. Older ones are deleted after a successful run, never
+                      before, so a failing backup cannot prune the last good snapshot. Only timestamped snapshots
+                      directly under the schedule's own prefix count and are pruned. Named snapshots, shard
+                      sub prefixes and foreign objects are left alone.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  s3:
+                    description: s3 is the destination.
+                    properties:
+                      bucket:
+                        description: bucket the snapshots are written to.
+                        minLength: 1
+                        type: string
+                      credentialsSecretRef:
+                        description: credentialsSecretRef names a Secret with accessKeyId
+                          and secretAccessKey.
+                        properties:
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      endpoint:
+                        description: |-
+                          endpoint for an S3 compatible service. Empty targets AWS S3. A backup requires https://,
+                          because a snapshot holds the whole dataset.
+                        type: string
+                      prefix:
+                        description: |-
+                          prefix placed in front of every object key, so one bucket can hold several instances.
+                          A backup requires one, because retention prunes under it.
+                        type: string
+                      region:
+                        description: |-
+                          region of the bucket. Empty leaves AWS_REGION unset in the job, so the aws CLI applies its
+                          own region resolution. Set it for AWS S3.
+                        type: string
+                    required:
+                    - bucket
+                    - credentialsSecretRef
+                    type: object
+                  schedule:
+                    default: 0 2 * * *
+                    description: schedule in cron syntax.
+                    type: string
+                  uploaderImage:
+                    description: |-
+                      uploaderImage provides the aws CLI the backup and restore jobs call. Empty runs the
+                      operator's default, a pinned amazon/aws-cli release from docker.io. Set this for a mirror
+                      or a private registry.
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: s3 is required when backups are enabled
+                  rule: '!self.enabled || has(self.s3)'
+                - message: s3.prefix is required when backups are enabled, retention
+                    prunes under it
+                  rule: '!self.enabled || !has(self.s3) || (has(self.s3.prefix) &&
+                    size(self.s3.prefix) > 0)'
+                - message: s3.endpoint must use https://, snapshots must not travel
+                    in clear
+                  rule: '!has(self.s3) || !has(self.s3.endpoint) || size(self.s3.endpoint)
+                    == 0 || self.s3.endpoint.lowerAscii().startsWith(''https://'')'
+              config:
+                additionalProperties:
+                  type: string
+                description: |-
+                  config are valkey.conf directives merged over what the operator renders. Keys the operator
+                  owns, such as the port, the cluster and replication settings and the TLS paths, are
+                  rejected rather than silently ignored.
+                type: object
+              image:
+                description: |-
+                  image overrides the image the version would select. Set it for a mirror or a private
+                  registry, not to run a different version than spec.version claims. The backup dump runs
+                  from this image and starts valkey-cli through /bin/sh, so the image must provide a shell.
+                type: string
+              imagePullSecrets:
+                description: imagePullSecrets for a private registry.
+                items:
+                  description: |-
+                    LocalObjectReference contains enough information to let you locate the
+                    referenced object inside the same namespace.
+                  properties:
+                    name:
+                      default: ""
+                      description: |-
+                        Name of the referent.
+                        This field is effectively required, but due to backwards compatibility is
+                        allowed to be empty. Instances of this type with an empty value here are
+                        almost certainly wrong.
+                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                      type: string
+                  type: object
+                  x-kubernetes-map-type: atomic
+                type: array
+                x-kubernetes-list-type: atomic
+              maxmemoryPolicy:
+                default: noeviction
+                description: |-
+                  maxmemoryPolicy decides what Valkey does when the derived maxmemory is reached. The default
+                  noeviction turns a full instance into write errors, which suits a data store whose contents
+                  must not vanish. For a cache, choose an eviction policy such as allkeys-lru. The policy
+                  applies only when maxmemory is set, which needs a memory limit in resources.
+                enum:
+                - noeviction
+                - allkeys-lru
+                - allkeys-lfu
+                - allkeys-random
+                - volatile-lru
+                - volatile-lfu
+                - volatile-random
+                - volatile-ttl
+                type: string
+              metrics:
+                description: metrics is the Prometheus exporter.
+                properties:
+                  enabled:
+                    default: false
+                    description: enabled adds an exporter sidecar to every member.
+                    type: boolean
+                  image:
+                    description: |-
+                      image is the exporter image. Empty runs the operator's default, a pinned redis_exporter
+                      release from docker.io/oliver006. Set it for a mirror or a private registry.
+                    type: string
+                  resources:
+                    description: resources for the exporter sidecar.
+                    properties:
+                      claims:
+                        description: |-
+                          Claims lists the names of resources, defined in spec.resourceClaims,
+                          that are used by this container.
+
+                          This field depends on the
+                          DynamicResourceAllocation feature gate.
+
+                          This field is immutable. It can only be set for containers.
+                        items:
+                          description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                          properties:
+                            name:
+                              description: |-
+                                Name must match the name of one entry in pod.spec.resourceClaims of
+                                the Pod where this field is used. It makes that resource available
+                                inside a container.
+                              type: string
+                            request:
+                              description: |-
+                                Request is the name chosen for a request in the referenced claim.
+                                If empty, everything from the claim is made available, otherwise
+                                only the result of this request.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Limits describes the maximum amount of compute resources allowed.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Requests describes the minimum amount of compute resources required.
+                          If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                          otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                    type: object
+                  serviceMonitor:
+                    default: false
+                    description: |-
+                      serviceMonitor creates a ServiceMonitor. Requires the Prometheus operator CRDs; without
+                      them the operator reports it in the status instead of failing the reconcile.
+                    type: boolean
+                type: object
+              persistence:
+                description: persistence decides whether data survives a reschedule.
+                properties:
+                  accessModes:
+                    description: accessModes defaults to ReadWriteOnce, which is what
+                      a single member needs.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  appendFsync:
+                    default: everysec
+                    description: appendFsync is the AOF flush policy.
+                    enum:
+                    - always
+                    - everysec
+                    - "no"
+                    type: string
+                  appendOnly:
+                    default: true
+                    description: |-
+                      appendOnly enables the append only file. Durable to the last fsync rather than to the last
+                      snapshot, at the cost of write throughput. Defaults to true, and takes effect only while
+                      enabled is true: with persistence off the append only file stays off.
+                    type: boolean
+                  enabled:
+                    default: false
+                    description: enabled gives every member a PersistentVolumeClaim
+                      instead of an emptyDir.
+                    type: boolean
+                  size:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      size is the volume requested per member. Treat it as fixed once the instance has volumes.
+                      The operator only renders the volume claim template. It never patches or resizes an existing
+                      claim, and Kubernetes does not change a StatefulSet volume claim template in place.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  snapshotRules:
+                    description: |-
+                      snapshotRules are the RDB save points, in the "<seconds> <changes>" form Valkey expects.
+                      There is no default. The empty list disables snapshotting, which is only safe with appendOnly
+                      on.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  storageClassName:
+                    description: |-
+                      storageClassName selects the storage class. Empty uses the cluster default, which is worth
+                      setting explicitly for anything that matters.
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: size is required when persistence is enabled
+                  rule: '!self.enabled || has(self.size)'
+              placement:
+                default: {}
+                description: placement controls scheduling and the disruption budget.
+                properties:
+                  antiAffinity:
+                    default: Preferred
+                    description: antiAffinity keeps members off the same topology
+                      domain.
+                    enum:
+                    - Required
+                    - Preferred
+                    - None
+                    type: string
+                  nodeSelector:
+                    additionalProperties:
+                      type: string
+                    description: nodeSelector restricts members to matching nodes.
+                    type: object
+                  podDisruptionBudget:
+                    default: true
+                    description: |-
+                      podDisruptionBudget keeps a voluntary disruption, such as a drain, from taking quorum
+                      below what the topology survives.
+                    type: boolean
+                  tolerations:
+                    description: tolerations applied to every member.
+                    items:
+                      description: |-
+                        The pod this Toleration is attached to tolerates any taint that matches
+                        the triple <key,value,effect> using the matching operator <operator>.
+                      properties:
+                        effect:
+                          description: |-
+                            Effect indicates the taint effect to match. Empty means match all taint effects.
+                            When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                          type: string
+                        key:
+                          description: |-
+                            Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                            If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                          type: string
+                        operator:
+                          description: |-
+                            Operator represents a key's relationship to the value.
+                            Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                            Exists is equivalent to wildcard for value, so that a pod can
+                            tolerate all taints of a particular category.
+                            Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                          type: string
+                        tolerationSeconds:
+                          description: |-
+                            TolerationSeconds represents the period of time the toleration (which must be
+                            of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                            it is not set, which means tolerate the taint forever (do not evict). Zero and
+                            negative values will be treated as 0 (evict immediately) by the system.
+                          format: int64
+                          type: integer
+                        value:
+                          description: |-
+                            Value is the taint value the toleration matches to.
+                            If the operator is Exists, the value should be empty, otherwise just a regular string.
+                          type: string
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  topologyKey:
+                    default: kubernetes.io/hostname
+                    description: |-
+                      topologyKey is the domain members are spread over. The node name protects against a node
+                      loss; a zone label protects against a zone loss.
+                    type: string
+                  topologySpreadConstraints:
+                    description: topologySpreadConstraints applied on top of the anti
+                      affinity rule, for finer control.
+                    items:
+                      description: TopologySpreadConstraint specifies how to spread
+                        matching pods among the given topology.
+                      properties:
+                        labelSelector:
+                          description: |-
+                            LabelSelector is used to find matching pods.
+                            Pods that match this label selector are counted to determine the number of pods
+                            in their corresponding topology domain.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        matchLabelKeys:
+                          description: |-
+                            MatchLabelKeys is a set of pod label keys to select the pods over which
+                            spreading will be calculated. The keys are used to lookup values from the
+                            incoming pod labels, those key-value labels are ANDed with labelSelector
+                            to select the group of existing pods over which spreading will be calculated
+                            for the incoming pod. The same key is forbidden to exist in both MatchLabelKeys and LabelSelector.
+                            MatchLabelKeys cannot be set when LabelSelector isn't set.
+                            Keys that don't exist in the incoming pod labels will
+                            be ignored. A null or empty list means only match against labelSelector.
+
+                            This is a beta field and requires the MatchLabelKeysInPodTopologySpread feature gate to be enabled (enabled by default).
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        maxSkew:
+                          description: |-
+                            MaxSkew describes the degree to which pods may be unevenly distributed.
+                            When `whenUnsatisfiable=DoNotSchedule`, it is the maximum permitted difference
+                            between the number of matching pods in the target topology and the global minimum.
+                            The global minimum is the minimum number of matching pods in an eligible domain
+                            or zero if the number of eligible domains is less than MinDomains.
+                            For example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same
+                            labelSelector spread as 2/2/1:
+                            In this case, the global minimum is 1.
+                            | zone1 | zone2 | zone3 |
+                            |  P P  |  P P  |   P   |
+                            - if MaxSkew is 1, incoming pod can only be scheduled to zone3 to become 2/2/2;
+                            scheduling it onto zone1(zone2) would make the ActualSkew(3-1) on zone1(zone2)
+                            violate MaxSkew(1).
+                            - if MaxSkew is 2, incoming pod can be scheduled onto any zone.
+                            When `whenUnsatisfiable=ScheduleAnyway`, it is used to give higher precedence
+                            to topologies that satisfy it.
+                            It's a required field. Default value is 1 and 0 is not allowed.
+                          format: int32
+                          type: integer
+                        minDomains:
+                          description: |-
+                            MinDomains indicates a minimum number of eligible domains.
+                            When the number of eligible domains with matching topology keys is less than minDomains,
+                            Pod Topology Spread treats "global minimum" as 0, and then the calculation of Skew is performed.
+                            And when the number of eligible domains with matching topology keys equals or greater than minDomains,
+                            this value has no effect on scheduling.
+                            As a result, when the number of eligible domains is less than minDomains,
+                            scheduler won't schedule more than maxSkew Pods to those domains.
+                            If value is nil, the constraint behaves as if MinDomains is equal to 1.
+                            Valid values are integers greater than 0.
+                            When value is not nil, WhenUnsatisfiable must be DoNotSchedule.
+
+                            For example, in a 3-zone cluster, MaxSkew is set to 2, MinDomains is set to 5 and pods with the same
+                            labelSelector spread as 2/2/2:
+                            | zone1 | zone2 | zone3 |
+                            |  P P  |  P P  |  P P  |
+                            The number of domains is less than 5(MinDomains), so "global minimum" is treated as 0.
+                            In this situation, new pod with the same labelSelector cannot be scheduled,
+                            because computed skew will be 3(3 - 0) if new Pod is scheduled to any of the three zones,
+                            it will violate MaxSkew.
+                          format: int32
+                          type: integer
+                        nodeAffinityPolicy:
+                          description: |-
+                            NodeAffinityPolicy indicates how we will treat Pod's nodeAffinity/nodeSelector
+                            when calculating pod topology spread skew. Options are:
+                            - Honor: only nodes matching nodeAffinity/nodeSelector are included in the calculations.
+                            - Ignore: nodeAffinity/nodeSelector are ignored. All nodes are included in the calculations.
+
+                            If this value is nil, the behavior is equivalent to the Honor policy.
+                          type: string
+                        nodeTaintsPolicy:
+                          description: |-
+                            NodeTaintsPolicy indicates how we will treat node taints when calculating
+                            pod topology spread skew. Options are:
+                            - Honor: nodes without taints, along with tainted nodes for which the incoming pod
+                            has a toleration, are included.
+                            - Ignore: node taints are ignored. All nodes are included.
+
+                            If this value is nil, the behavior is equivalent to the Ignore policy.
+                          type: string
+                        topologyKey:
+                          description: |-
+                            TopologyKey is the key of node labels. Nodes that have a label with this key
+                            and identical values are considered to be in the same topology.
+                            We consider each <key, value> as a "bucket", and try to put balanced number
+                            of pods into each bucket.
+                            We define a domain as a particular instance of a topology.
+                            Also, we define an eligible domain as a domain whose nodes meet the requirements of
+                            nodeAffinityPolicy and nodeTaintsPolicy.
+                            e.g. If TopologyKey is "kubernetes.io/hostname", each Node is a domain of that topology.
+                            And, if TopologyKey is "topology.kubernetes.io/zone", each zone is a domain of that topology.
+                            It's a required field.
+                          type: string
+                        whenUnsatisfiable:
+                          description: |-
+                            WhenUnsatisfiable indicates how to deal with a pod if it doesn't satisfy
+                            the spread constraint.
+                            - DoNotSchedule (default) tells the scheduler not to schedule it.
+                            - ScheduleAnyway tells the scheduler to schedule the pod in any location,
+                              but giving higher precedence to topologies that would help reduce the
+                              skew.
+                            A constraint is considered "Unsatisfiable" for an incoming pod
+                            if and only if every possible node assignment for that pod would violate
+                            "MaxSkew" on some topology.
+                            For example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same
+                            labelSelector spread as 3/1/1:
+                            | zone1 | zone2 | zone3 |
+                            | P P P |   P   |   P   |
+                            If WhenUnsatisfiable is set to DoNotSchedule, incoming pod can only be scheduled
+                            to zone2(zone3) to become 3/2/1(3/1/2) as ActualSkew(2-1) on zone2(zone3) satisfies
+                            MaxSkew(1). In other words, the cluster can still be imbalanced, but scheduler
+                            won't make it *more* imbalanced.
+                            It's a required field.
+                          type: string
+                      required:
+                      - maxSkew
+                      - topologyKey
+                      - whenUnsatisfiable
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
+              podAnnotations:
+                additionalProperties:
+                  type: string
+                description: podAnnotations added to every member pod.
+                type: object
+              podLabels:
+                additionalProperties:
+                  type: string
+                description: podLabels added to every member pod.
+                type: object
+              replicas:
+                default: 0
+                description: |-
+                  replicas is the number of read replicas alongside the single primary. Zero is a lone
+                  instance. Replicas serve reads and are the candidates the operator promotes when the
+                  primary is gone.
+                format: int32
+                maximum: 16
+                minimum: 0
+                type: integer
+              resources:
+                description: |-
+                  resources requested per Valkey member. A memory request below maxmemory is how an instance
+                  gets itself OOM killed, so the operator sets maxmemory to 80 percent of the memory limit.
+                  Without a memory limit it sets no maxmemory.
+                properties:
+                  claims:
+                    description: |-
+                      Claims lists the names of resources, defined in spec.resourceClaims,
+                      that are used by this container.
+
+                      This field depends on the
+                      DynamicResourceAllocation feature gate.
+
+                      This field is immutable. It can only be set for containers.
+                    items:
+                      description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                      properties:
+                        name:
+                          description: |-
+                            Name must match the name of one entry in pod.spec.resourceClaims of
+                            the Pod where this field is used. It makes that resource available
+                            inside a container.
+                          type: string
+                        request:
+                          description: |-
+                            Request is the name chosen for a request in the referenced claim.
+                            If empty, everything from the claim is made available, otherwise
+                            only the result of this request.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Limits describes the maximum amount of compute resources allowed.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Requests describes the minimum amount of compute resources required.
+                      If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                      otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                type: object
+              restore:
+                description: |-
+                  restore seeds this resource from a snapshot on first start. Ignored once the data
+                  directory is populated.
+                properties:
+                  s3:
+                    description: s3 is the source.
+                    properties:
+                      bucket:
+                        description: bucket the snapshots are written to.
+                        minLength: 1
+                        type: string
+                      credentialsSecretRef:
+                        description: credentialsSecretRef names a Secret with accessKeyId
+                          and secretAccessKey.
+                        properties:
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      endpoint:
+                        description: |-
+                          endpoint for an S3 compatible service. Empty targets AWS S3. A backup requires https://,
+                          because a snapshot holds the whole dataset.
+                        type: string
+                      prefix:
+                        description: |-
+                          prefix placed in front of every object key, so one bucket can hold several instances.
+                          A backup requires one, because retention prunes under it.
+                        type: string
+                      region:
+                        description: |-
+                          region of the bucket. Empty leaves AWS_REGION unset in the job, so the aws CLI applies its
+                          own region resolution. Set it for AWS S3.
+                        type: string
+                    required:
+                    - bucket
+                    - credentialsSecretRef
+                    type: object
+                  snapshotKey:
+                    description: snapshotKey is the object key of the RDB file to
+                      restore, relative to the prefix.
+                    minLength: 1
+                    type: string
+                required:
+                - s3
+                - snapshotKey
+                type: object
+              serviceAccountName:
+                description: serviceAccountName for the member pods. Empty uses the
+                  namespace default.
+                type: string
+              tls:
+                description: tls is transport encryption.
+                properties:
+                  enabled:
+                    default: false
+                    description: |-
+                      enabled serves TLS and, unless requireClientCerts says otherwise, still accepts the plain
+                      port for clients that cannot do TLS yet.
+                    type: boolean
+                  issuerRef:
+                    description: |-
+                      issuerRef points at a cert-manager Issuer or ClusterIssuer. The operator then owns the
+                      Certificate and the renewal, and cert-manager has to be installed.
+                    properties:
+                      kind:
+                        default: Issuer
+                        description: kind of the issuer.
+                        enum:
+                        - Issuer
+                        - ClusterIssuer
+                        type: string
+                      name:
+                        description: name of the issuer.
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                  requireClientCerts:
+                    default: false
+                    description: |-
+                      requireClientCerts closes the plain port and demands mutual TLS. Clients without a
+                      certificate stop working the moment this is set.
+                    type: boolean
+                  secretRef:
+                    description: secretRef names a Secret of type kubernetes.io/tls
+                      holding tls.crt, tls.key and ca.crt.
+                    properties:
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one of secretRef or issuerRef is required when
+                    tls is enabled
+                  rule: '!self.enabled || (has(self.secretRef) != has(self.issuerRef))'
+              upgradeStrategy:
+                default: RollingFailover
+                description: upgradeStrategy selects how a version change is rolled
+                  out.
+                enum:
+                - RollingFailover
+                - OnDelete
+                type: string
+              version:
+                description: |-
+                  version is the Valkey version to run. Only the 8 and 9 lines are supported; anything else
+                  is rejected by the API server rather than failing later in a pod.
+                pattern: ^(8|9)\.[0-9]+(\.[0-9]+)?$
+                type: string
+            required:
+            - version
+            type: object
+          status:
+            description: status defines the observed state of ValkeyStandalone
+            properties:
+              authSecretName:
+                description: authSecretName is the Secret holding the password, whether
+                  it was referenced or generated.
+                type: string
+              backup:
+                description: backup reports the last backup run.
+                properties:
+                  lastFailureMessage:
+                    description: lastFailureMessage is why the most recent attempt
+                      failed, cleared on the next success.
+                    type: string
+                  lastSnapshotKey:
+                    description: lastSnapshotKey is the object key of the most recent
+                      successful snapshot.
+                    type: string
+                  lastSuccessTime:
+                    description: lastSuccessTime is when that snapshot completed.
+                    format: date-time
+                    type: string
+                type: object
+              conditions:
+                description: conditions is the current state. Ready summarises; the
+                  others cover one phase each.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              disruptionBudget:
+                description: disruptionBudget is the budget the operator applied.
+                properties:
+                  minAvailable:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: minAvailable the operator set.
+                    x-kubernetes-int-or-string: true
+                type: object
+              members:
+                description: |-
+                  members is every Valkey process the operator could reach, with the role and version it
+                  actually reports.
+                items:
+                  description: MemberStatus is one observed Valkey process.
+                  properties:
+                    name:
+                      description: name of the pod.
+                      type: string
+                    ready:
+                      description: ready is true when the process answers and is in
+                        sync.
+                      type: boolean
+                    role:
+                      description: role as the process reports it.
+                      enum:
+                      - primary
+                      - replica
+                      - unknown
+                      type: string
+                    version:
+                      description: version the process actually runs, which during
+                        an upgrade differs from the spec.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              observedGeneration:
+                description: observedGeneration is the generation of the spec this
+                  status was computed from.
+                format: int64
+                type: integer
+              persistent:
+                description: |-
+                  persistent is false when the members run on emptyDir, so the absence of durable storage is
+                  visible without reading the spec.
+                type: boolean
+              primary:
+                description: primary is the pod currently holding the primary role.
+                type: string
+              readyReplicas:
+                description: readyReplicas is the number of read replicas in sync
+                  with the primary.
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

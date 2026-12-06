@@ -1,0 +1,96 @@
+suite: rbac and service account
+templates:
+  - templates/clusterrole.yaml
+  - templates/leader-election-role.yaml
+  - templates/serviceaccount.yaml
+  - templates/metrics-service.yaml
+release:
+  name: vk
+  namespace: operators
+tests:
+  - it: binds the manager ClusterRole to the service account in the release namespace
+    template: templates/clusterrole.yaml
+    documentSelector:
+      path: kind
+      value: ClusterRoleBinding
+    asserts:
+      - equal:
+          path: roleRef.name
+          value: vk-valkey-operator-manager
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: vk-valkey-operator
+              namespace: operators
+
+  - it: renders the manager ClusterRole with rules
+    template: templates/clusterrole.yaml
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - isNotEmpty:
+          path: rules
+
+  - it: grants leader election in the release namespace
+    template: templates/leader-election-role.yaml
+    documentSelector:
+      path: kind
+      value: RoleBinding
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: operators
+      - equal:
+          path: subjects[0].namespace
+          value: operators
+
+  - it: renders no leader election role when leader election is off
+    template: templates/leader-election-role.yaml
+    set:
+      leaderElection.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders the service account with annotations
+    template: templates/serviceaccount.yaml
+    set:
+      serviceAccount.annotations:
+        example.com/role: manager
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/role: manager
+
+  - it: renders no service account when an existing one is used
+    template: templates/serviceaccount.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders the metrics service on the metrics port
+    template: templates/metrics-service.yaml
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: spec.ports[0].port
+          value: 8443
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: valkey-operator
+            app.kubernetes.io/instance: vk
+
+  - it: renders no metrics service when metrics are off
+    template: templates/metrics-service.yaml
+    set:
+      metrics.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
