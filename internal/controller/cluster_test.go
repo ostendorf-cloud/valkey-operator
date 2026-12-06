@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -477,7 +478,7 @@ func TestMigrateSlotRollsBackBeforeKeysMove(t *testing.T) {
 	source, _ := view.leader(0)
 	target, _ := view.leader(1)
 
-	if err := migrateSlot(context.Background(), f.dialer(), in, credentials{}, 0, source, target); err == nil {
+	if err := migrateSlot(context.Background(), f.dialer(), in, credentials{}, 0, source, target, false); err == nil {
 		t.Fatal("migrateSlot() = nil, want the migrating error")
 	}
 
@@ -488,6 +489,29 @@ func TestMigrateSlotRollsBackBeforeKeysMove(t *testing.T) {
 	}
 	if !slices.Equal(f.SlotOps, want) {
 		t.Errorf("slot ops = %v, want %v", f.SlotOps, want)
+	}
+}
+
+func TestResumeOpenSlotsDoesNotRollBack(t *testing.T) {
+	t.Parallel()
+
+	f := newFakeCluster()
+	members := buildCluster(t, f, clusterShape{shards: 2, perShard: 1, slotShards: 2, met: true})
+	source := shardPod(0, 0)
+	openSlot(members[source], valkey.OpenSlot{Slot: 0, Peer: nodeID(1, 0)})
+	// Some keys already sit on the target, so a stable slot on the source would hide them.
+	members[source].MigratingError = errors.New("ERR timeout")
+	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 2})
+	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 2, 1)
+
+	if _, err := resumeOpenSlots(context.Background(), f.dialer(), in, credentials{}, view); err == nil {
+		t.Fatal("resumeOpenSlots() = nil, want the migrating error")
+	}
+
+	for _, op := range f.SlotOps {
+		if strings.Contains(op, ":stable:") {
+			t.Errorf("slot ops = %v, want no SETSLOT STABLE on a resumed slot", f.SlotOps)
+		}
 	}
 }
 
@@ -782,25 +806,72 @@ func TestHandOffRemovedPrimaries(t *testing.T) {
 	}
 }
 
+func TestReclaimLeavesSlotsAloneUnlessItIsAScaleIn(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// shards is the desired count the view is read with.
+		shards int32
+		// confirmed is whether the others mark the lost nodes fail and not only fail?.
+		confirmed bool
+		// follower makes a current member replicate the lost primary.
+		follower bool
+	}{
+		{name: "nodes only suspected", shards: 3, confirmed: false},
+		{name: "a replica still follows the failed primary", shards: 3, confirmed: true, follower: true},
+		{name: "not a scale in", shards: 4, confirmed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFakeCluster()
+			members := buildCluster(t, f, clusterShape{shards: 4, perShard: 2, slotShards: 4, met: true, attached: true})
+			removeShard(f, members, 3, tt.confirmed)
+			if tt.follower {
+				for i := range members[shardPod(0, 1)].Nodes {
+					if node := &members[shardPod(0, 1)].Nodes[i]; node.Myself {
+						node.PrimaryID = nodeID(3, 0)
+					}
+				}
+			}
+
+			_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: tt.shards, ReplicasPerShard: 1})
+			view := readCluster(context.Background(), f.dialer(), in, credentials{}, tt.shards, 2)
+
+			reclaimed, err := reclaimLostSlots(context.Background(), f.dialer(), in, credentials{}, view, tt.shards)
+			if err != nil || reclaimed {
+				t.Fatalf("reclaimLostSlots() = %v, %v, want false and no error", reclaimed, err)
+			}
+			if len(f.SlotsAdded) != 0 || len(f.Forgotten) != 0 {
+				t.Errorf("added %v, forgotten %v, want nothing", f.SlotsAdded, f.Forgotten)
+			}
+		})
+	}
+}
+
+// removeShard drops the pods of a shard and makes the other members list its nodes as failing.
+func removeShard(f *fakeCluster, members map[string]*fakeMember, shard int32, confirmed bool) {
+	for ordinal := range int32(2) {
+		delete(f.members, shardPod(shard, ordinal))
+		delete(members, shardPod(shard, ordinal))
+	}
+	for _, member := range members {
+		for i := range member.Nodes {
+			if member.Nodes[i].ID == nodeID(shard, 0) || member.Nodes[i].ID == nodeID(shard, 1) {
+				member.Nodes[i].Failing, member.Nodes[i].Failed = true, confirmed
+			}
+		}
+	}
+}
+
 func TestReclaimLostSlots(t *testing.T) {
 	t.Parallel()
 
 	f := newFakeCluster()
 	members := buildCluster(t, f, clusterShape{shards: 4, perShard: 2, slotShards: 4, met: true, attached: true})
-
-	// Shard 3 is gone: its pods no longer answer and the others still list it as failing, with
-	// its slots assigned to it.
-	delete(f.members, shardPod(3, 0))
-	delete(f.members, shardPod(3, 1))
-	delete(members, shardPod(3, 0))
-	delete(members, shardPod(3, 1))
-	for _, member := range members {
-		for i := range member.Nodes {
-			if member.Nodes[i].ID == nodeID(3, 0) || member.Nodes[i].ID == nodeID(3, 1) {
-				member.Nodes[i].Failing = true
-			}
-		}
-	}
+	removeShard(f, members, 3, true)
 
 	_, in := clusterTestInstance(valkeyv1alpha1.ValkeyClusterSpec{Shards: 3, ReplicasPerShard: 1})
 	view := readCluster(context.Background(), f.dialer(), in, credentials{}, 3, 2)

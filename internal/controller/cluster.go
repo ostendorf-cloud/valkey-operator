@@ -521,8 +521,11 @@ func departedNodes(view clusterView) []valkey.Node {
 			at := slices.IndexFunc(departed, func(seen valkey.Node) bool { return seen.ID == node.ID })
 			if at < 0 {
 				departed = append(departed, node)
-			} else if len(departed[at].Slots) == 0 {
-				departed[at].Slots = node.Slots
+			} else {
+				if len(departed[at].Slots) == 0 {
+					departed[at].Slots = node.Slots
+				}
+				departed[at].Failed = departed[at].Failed || node.Failed
 			}
 		}
 	}
@@ -575,6 +578,15 @@ func forgetNodes(
 // them. Each run of unserved slots is cut along the desired ranges, so the reshard that follows
 // has nothing to move for them.
 //
+// It acts only on a scale in. A node that vanished for another reason, such as a pod evicted from
+// a shard that has a replica, must not lose its slots to an empty replacement: the replica holds
+// the data and takes over once its election runs. So it waits while any departed node is only
+// suspected (fail?, which the CLUSTER NODES documentation describes as one node's view that a
+// majority has not confirmed) or is still followed by a current member. It also needs more
+// slot owning nodes in the tables than the spec has shards, which is what a removed shard leaves
+// behind. Once the departed nodes are forgotten that count falls back to the shard count, so a pass
+// that stopped after the forget finds no departed node and carries on with the unserved slots.
+//
 // A cluster that serves no slot at all is a new one, which claimSlots forms. The caller makes sure
 // every member answered. Unserved slots are read from what the members claim, so a pass that
 // stopped halfway resumes with the slots that are still open.
@@ -586,9 +598,16 @@ func reclaimLostSlots(
 		return false, nil
 	}
 
+	departed := departedNodes(view)
 	var lost []string
-	for _, node := range departedNodes(view) {
+	for _, node := range departed {
+		if !node.Failed || view.followed(node.ID) {
+			return false, nil
+		}
 		lost = append(lost, node.ID)
+	}
+	if len(departed) > 0 && view.slotOwners() <= int(shards) {
+		return false, nil
 	}
 	if err := forgetNodes(ctx, dial, in, creds, view, lost); err != nil {
 		return false, err
@@ -652,6 +671,11 @@ func unservedRuns(owner []int32) []valkey.SlotRange {
 // that finds every primary on a surviving ordinal. CLUSTER FAILOVER without an option is the
 // coordinated form, see cmdClusterFailover, so writes the primary acknowledged reach the replica
 // first. The failover completes asynchronously, which is why the next pass reads the members again.
+//
+// A pass that comes before the earlier failover has finished sends the command again. The
+// CLUSTER FAILOVER branch of clusterCommandSpecial() in src/cluster_legacy.c does not check for a
+// manual failover in flight. It calls resetManualFailover() and sets mf_end to now plus the manual
+// failover timeout, so the repeat restarts the handover, with the same replica, and does no harm.
 func handOffRemovedPrimaries(
 	ctx context.Context, dial dialer, in instance, creds credentials, view clusterView, sets, perShard int32,
 ) (bool, error) {
@@ -704,6 +728,25 @@ func (m clusterMember) serves(slot int) bool {
 		}
 	}
 	return false
+}
+
+// followed reports whether a member that answered replicates the node.
+func (v clusterView) followed(id string) bool {
+	return slices.ContainsFunc(v.Members, func(m clusterMember) bool { return m.Self.PrimaryID == id })
+}
+
+// slotOwners counts the distinct nodes any member's table lists as serving a slot, the departed
+// ones included.
+func (v clusterView) slotOwners() int {
+	seen := map[string]struct{}{}
+	for _, member := range v.Members {
+		for _, node := range member.Nodes {
+			if len(node.Slots) > 0 {
+				seen[node.ID] = struct{}{}
+			}
+		}
+	}
+	return len(seen)
 }
 
 // memberByID finds the member that answered with the node id.
@@ -769,7 +812,7 @@ func finishMove(
 	ctx context.Context, dial dialer, in instance, creds credentials, slot int, source, target clusterMember,
 ) error {
 	if !target.serves(slot) {
-		return migrateSlot(ctx, dial, in, creds, slot, source, target)
+		return migrateSlot(ctx, dial, in, creds, slot, source, target, true)
 	}
 
 	src, err := dialClusterMember(dial, in, creds, source.Pod)
@@ -841,7 +884,7 @@ func reshard(
 			if outcome.Moved >= slotsPerPass {
 				return outcome, nil
 			}
-			if err := migrateSlot(ctx, dial, in, creds, slot, source, target); err != nil {
+			if err := migrateSlot(ctx, dial, in, creds, slot, source, target, false); err != nil {
 				return outcome, err
 			}
 			outcome.Moved++
@@ -861,9 +904,12 @@ func reshard(
 // keys move leaves the marks in place: some keys already live on the target, and a stable slot on
 // the source would hide them. The node's own CLUSTER NODES line reports the open slot and the node
 // on the other side, so the next pass reads that and runs the move again, see resumeOpenSlots.
+//
+// A resumed move never rolls back. Keys may already sit on the target, so a failure to mark the
+// slot again must leave the marks as they are, for the same reason as a failure while keys move.
 func migrateSlot(
 	ctx context.Context, dial dialer, in instance, creds credentials, slot int,
-	source, target clusterMember,
+	source, target clusterMember, resume bool,
 ) error {
 	src, err := dialClusterMember(dial, in, creds, source.Pod)
 	if err != nil {
@@ -877,6 +923,9 @@ func migrateSlot(
 	defer dst.Close()
 
 	rollback := func(cause error) error {
+		if resume {
+			return cause
+		}
 		// Best effort: the slot is reported either way, and the cause is the error that matters.
 		_ = dst.ClusterSetSlotStable(ctx, slot)
 		_ = src.ClusterSetSlotStable(ctx, slot)
