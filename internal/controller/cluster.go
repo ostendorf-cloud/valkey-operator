@@ -679,7 +679,7 @@ func reclaimLostSlots(
 // slotsIncompleteError is the error of a pass that ends with slots nobody serves. When the pass
 // waits for fail on departed nodes it names them, in the order given, so the message stays the same
 // from one pass to the next.
-func slotsIncompleteError(served int, waiting []string) error {
+func slotsIncompleteError(served int32, waiting []string) error {
 	if len(waiting) == 0 {
 		return fmt.Errorf("%w: %d of %d slots served", errSlotsIncomplete, served, valkey.TotalSlots)
 	}
