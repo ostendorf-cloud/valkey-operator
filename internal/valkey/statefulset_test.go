@@ -351,19 +351,33 @@ func TestMemberStatefulSetExporterCredentials(t *testing.T) {
 }
 
 func TestMemberStatefulSetClusterBusPort(t *testing.T) {
-	opts := baseOptions()
-	opts.Topology = TopologyCluster
-
-	c := container(MemberStatefulSet(opts), containerValkey)
-	for _, port := range c.Ports {
-		if port.Name == PortNameBus {
-			if port.ContainerPort != int32(PortClusterBus) {
-				t.Errorf("bus port = %d, want %d", port.ContainerPort, PortClusterBus)
-			}
-			return
-		}
+	// With tls-cluster the bus is the TLS port plus 10000.
+	tests := []struct {
+		name string
+		tls  bool
+		want int32
+	}{
+		{name: "plain", want: 16379},
+		{name: "tls", tls: true, want: 16380},
 	}
-	t.Error("cluster mode needs the bus port")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := baseOptions()
+			opts.Topology = TopologyCluster
+			opts.Spec.TLS.Enabled = tt.tls
+
+			c := container(MemberStatefulSet(opts), containerValkey)
+			for _, port := range c.Ports {
+				if port.Name == PortNameBus {
+					if port.ContainerPort != tt.want {
+						t.Errorf("bus port = %d, want %d", port.ContainerPort, tt.want)
+					}
+					return
+				}
+			}
+			t.Error("cluster mode needs the bus port")
+		})
+	}
 }
 
 func TestMemberStatefulSetTLSSecret(t *testing.T) {

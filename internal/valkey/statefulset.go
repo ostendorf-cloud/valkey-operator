@@ -192,7 +192,7 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 	if o.Topology == TopologyCluster {
 		ports = append(ports, corev1.ContainerPort{
 			Name:          PortNameBus,
-			ContainerPort: int32(PortClusterBus),
+			ContainerPort: int32(MemberBusPort(o.Spec.TLS.Enabled)),
 			Protocol:      corev1.ProtocolTCP,
 		})
 	}
