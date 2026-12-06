@@ -36,8 +36,10 @@ enforces the same range.
 
 ## Install
 
-There is no release, container image or Helm chart yet.
-Apply the CRDs, then run the manager from a checkout against the cluster in your kubeconfig:
+There is no release or container image yet.
+The Helm chart in `charts/valkey-operator` deploys the manager and ships the CRDs.
+Until an image is published, apply the CRDs and run the manager from a checkout against the
+cluster in your kubeconfig:
 
 ```sh
 kubectl apply -k config/crd
