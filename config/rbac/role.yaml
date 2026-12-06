@@ -126,6 +126,7 @@ rules:
   - valkeyclusters
   - valkeysentinels
   - valkeystandalones
+  - valkeyusers
   verbs:
   - create
   - delete
@@ -140,6 +141,7 @@ rules:
   - valkeyclusters/finalizers
   - valkeysentinels/finalizers
   - valkeystandalones/finalizers
+  - valkeyusers/finalizers
   verbs:
   - update
 - apiGroups:
@@ -148,6 +150,7 @@ rules:
   - valkeyclusters/status
   - valkeysentinels/status
   - valkeystandalones/status
+  - valkeyusers/status
   verbs:
   - get
   - patch
