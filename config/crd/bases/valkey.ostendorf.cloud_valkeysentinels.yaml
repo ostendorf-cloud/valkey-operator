@@ -88,7 +88,9 @@ spec:
                     description: |-
                       secretRef names an existing Secret holding the password. Left empty, the operator generates
                       one and reports its name in the status, so nothing is ever deployed unauthenticated by
-                      accident.
+                      accident. The members restart when the Secret's resourceVersion changes, so any write to it,
+                      including one that touches only a label or an annotation, rolls every member one at a time.
+                      This holds for the generated Secret too.
                     properties:
                       name:
                         default: ""
