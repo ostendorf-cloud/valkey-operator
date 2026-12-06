@@ -817,7 +817,10 @@ func TestReclaimLeavesSlotsAloneUnlessItIsAScaleIn(t *testing.T) {
 		confirmed bool
 		// follower makes a current member replicate the lost primary.
 		follower bool
+		// unflagged leaves the lost nodes without any failure flag, as a node that just left is.
+		unflagged bool
 	}{
+		{name: "a departed owner without a failure flag", shards: 3, confirmed: true, unflagged: true},
 		{name: "nodes only suspected", shards: 3, confirmed: false},
 		{name: "a replica still follows the failed primary", shards: 3, confirmed: true, follower: true},
 		{name: "not a scale in", shards: 4, confirmed: true},
@@ -829,6 +832,13 @@ func TestReclaimLeavesSlotsAloneUnlessItIsAScaleIn(t *testing.T) {
 			f := newFakeCluster()
 			members := buildCluster(t, f, clusterShape{shards: 4, perShard: 2, slotShards: 4, met: true, attached: true})
 			removeShard(f, members, 3, tt.confirmed)
+			if tt.unflagged {
+				for _, member := range members {
+					for i := range member.Nodes {
+						member.Nodes[i].Failing, member.Nodes[i].Failed = false, false
+					}
+				}
+			}
 			if tt.follower {
 				for i := range members[shardPod(0, 1)].Nodes {
 					if node := &members[shardPod(0, 1)].Nodes[i]; node.Myself {

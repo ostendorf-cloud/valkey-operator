@@ -609,6 +609,20 @@ func reclaimLostSlots(
 	if len(departed) > 0 && view.slotOwners() <= int(shards) {
 		return false, nil
 	}
+
+	// A node that just left has no failure flag yet, so departedNodes does not list it and the
+	// checks above never saw it. Its slots are unserved all the same. They are given out only when
+	// every table that assigns them names a lost node, or no table assigns them at all, which is
+	// what a pass that stopped after the forget leaves behind. Otherwise the claim would come from
+	// an empty replacement while a replica still follows the old node. clusterUpdateSlotsConfigWith()
+	// in src/cluster_legacy.c rebinds a slot to a claimant only when the slot has no owner, the
+	// current owner's configEpoch is lower than the claimant's, or a failover was granted. ADDSLOTS
+	// gives the claimant no new epoch, so members that still list the old owner keep it, and the
+	// cluster is left split on who serves the slot.
+	runs := unservedRuns(owner)
+	if view.assignedOutside(runs, lost) {
+		return false, nil
+	}
 	if err := forgetNodes(ctx, dial, in, creds, view, lost); err != nil {
 		return false, err
 	}
@@ -619,7 +633,7 @@ func reclaimLostSlots(
 	}
 
 	reclaimed := false
-	for _, run := range unservedRuns(owner) {
+	for _, run := range runs {
 		for index, desired := range ranges {
 			piece := valkey.SlotRange{From: max(run.From, desired.From), To: min(run.To, desired.To)}
 			if piece.From > piece.To {
@@ -733,6 +747,26 @@ func (m clusterMember) serves(slot int) bool {
 // followed reports whether a member that answered replicates the node.
 func (v clusterView) followed(id string) bool {
 	return slices.ContainsFunc(v.Members, func(m clusterMember) bool { return m.Self.PrimaryID == id })
+}
+
+// assignedOutside reports whether any member's table assigns a slot of the runs to a node that is
+// not in lost.
+func (v clusterView) assignedOutside(runs []valkey.SlotRange, lost []string) bool {
+	for _, member := range v.Members {
+		for _, node := range member.Nodes {
+			if slices.Contains(lost, node.ID) {
+				continue
+			}
+			for _, held := range node.Slots {
+				for _, run := range runs {
+					if held.From <= run.To && run.From <= held.To {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // slotOwners counts the distinct nodes any member's table lists as serving a slot, the departed
