@@ -20,6 +20,14 @@ func clientPeer() networkingv1.NetworkPolicyPeer {
 	}
 }
 
+// operatorGiven is an operator peer as a spec carries it: its pods in its own namespace.
+func operatorGiven() *networkingv1.NetworkPolicyPeer {
+	return &networkingv1.NetworkPolicyPeer{
+		NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "valkey-system"}},
+		PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{LabelName: "valkey-operator"}},
+	}
+}
+
 func monitoringSelector() *metav1.LabelSelector {
 	return &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "monitoring"}}
 }
@@ -107,10 +115,11 @@ func TestNetworkPolicyPeers(t *testing.T) {
 	spec := valkeyv1alpha1.NetworkPolicySpec{
 		Enabled:                     true,
 		Clients:                     []networkingv1.NetworkPolicyPeer{clientPeer()},
+		Operator:                    operatorGiven(),
 		MonitoringNamespaceSelector: monitoringSelector(),
 	}
 	members := memberPeer("cache")
-	operator := operatorPeer(nil)
+	operator := *operatorGiven()
 
 	t.Run("client ports take clients, operator and members", func(t *testing.T) {
 		policy := NetworkPolicy("cache", "data", TopologySentinel, false, true, spec, nil)
@@ -161,16 +170,37 @@ func TestNetworkPolicyPeers(t *testing.T) {
 		}
 	})
 
-	t.Run("a given operator peer replaces the default", func(t *testing.T) {
-		custom := networkingv1.NetworkPolicyPeer{
-			PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "mgr"}},
+	t.Run("the operator peer is namespace scoped as given", func(t *testing.T) {
+		policy := NetworkPolicy("cache", "data", TopologyStandalone, false, false, spec, nil)
+		var found bool
+		for _, peer := range ruleFor(t, policy, PortClient).From {
+			if peer.PodSelector != nil && peer.PodSelector.MatchLabels[LabelName] == "valkey-operator" {
+				found = true
+				if peer.NamespaceSelector == nil || len(peer.NamespaceSelector.MatchLabels) == 0 {
+					t.Errorf("operator peer %+v is not limited to a namespace", peer)
+				}
+			}
 		}
-		given := spec
-		given.Operator = &custom
-		policy := NetworkPolicy("cache", "data", TopologyStandalone, false, false, given, nil)
-		want := []networkingv1.NetworkPolicyPeer{members, custom, clientPeer()}
-		if got := ruleFor(t, policy, PortClient).From; !reflect.DeepEqual(got, want) {
-			t.Errorf("client peers = %+v, want %+v", got, want)
+		if !found {
+			t.Error("operator peer missing from the client rule")
+		}
+	})
+
+	t.Run("no operator peer is never widened to a default", func(t *testing.T) {
+		without := spec
+		without.Operator = nil
+		for _, topology := range []Topology{TopologyStandalone, TopologySentinel} {
+			policy := NetworkPolicy("cache", "data", topology, false, false, without, nil)
+			want := []networkingv1.NetworkPolicyPeer{members, clientPeer()}
+			if got := ruleFor(t, policy, PortClient).From; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s client peers = %+v, want %+v", topology, got, want)
+			}
+		}
+	})
+
+	t.Run("the policy name differs from the instance name", func(t *testing.T) {
+		if NetworkPolicyName("cache") == "cache" {
+			t.Error("policy name equals the instance name, a user policy of that name would collide")
 		}
 	})
 
@@ -223,8 +253,9 @@ func TestNetworkPolicyIsDeterministic(t *testing.T) {
 
 func TestNetworkPolicyDoesNotAliasTheSpec(t *testing.T) {
 	spec := valkeyv1alpha1.NetworkPolicySpec{
-		Enabled: true,
-		Clients: []networkingv1.NetworkPolicyPeer{clientPeer()},
+		Enabled:  true,
+		Clients:  []networkingv1.NetworkPolicyPeer{clientPeer()},
+		Operator: operatorGiven(),
 	}
 	policy := NetworkPolicy("cache", "data", TopologyStandalone, false, false, spec, nil)
 	policy.Spec.Ingress[0].From[2].PodSelector.MatchLabels["app"] = "changed"

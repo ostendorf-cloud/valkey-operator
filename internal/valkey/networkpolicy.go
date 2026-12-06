@@ -12,12 +12,9 @@ import (
 	valkeyv1alpha1 "github.com/ostendorf-cloud/valkey-operator/api/v1alpha1"
 )
 
-// OperatorAppName is the app.kubernetes.io/name value the operator pods carry. A NetworkPolicy
-// admits them by it unless the spec names another selector.
-const OperatorAppName = "valkey-operator"
-
-// NetworkPolicyName is the policy limiting ingress to the pods of an instance.
-func NetworkPolicyName(instance string) string { return instance }
+// NetworkPolicyName is the policy limiting ingress to the pods of an instance. It carries a suffix
+// so a policy a user wrote under the instance name is never the one the operator manages.
+func NetworkPolicyName(instance string) string { return instance + "-ingress" }
 
 // NetworkPolicy limits ingress to every pod of an instance, members, sentinels and backup jobs
 // alike. It restricts ingress only.
@@ -37,12 +34,17 @@ func NetworkPolicy(
 	spec valkeyv1alpha1.NetworkPolicySpec, labels map[string]string,
 ) *networkingv1.NetworkPolicy {
 	members := memberPeer(instance)
-	clients := spec.Clients
-	operator := operatorPeer(spec.Operator)
 
 	// Every rule below names its peers, so none of them can be the empty "from" that admits all.
-	clientPeers := []networkingv1.NetworkPolicyPeer{members, operator}
-	clientPeers = append(clientPeers, copyPeers(clients)...)
+	// The operator peer is the one the spec gives and nothing wider. There is no default: one
+	// would match by label alone and admit any pod carrying it. The API requires the peer while
+	// the policy is on, and the controller refuses a spec without it, so a nil one here only
+	// leaves the operator out and never widens the rule.
+	clientPeers := []networkingv1.NetworkPolicyPeer{members}
+	if spec.Operator != nil {
+		clientPeers = append(clientPeers, *spec.Operator.DeepCopy())
+	}
+	clientPeers = append(clientPeers, copyPeers(spec.Clients)...)
 
 	clientPorts := []networkingv1.NetworkPolicyPort{policyPort(PortClient)}
 	if tls {
@@ -105,19 +107,6 @@ func instancePodLabels(instance string) map[string]string {
 func memberPeer(instance string) networkingv1.NetworkPolicyPeer {
 	return networkingv1.NetworkPolicyPeer{
 		PodSelector: &metav1.LabelSelector{MatchLabels: instancePodLabels(instance)},
-	}
-}
-
-// operatorPeer is the selector given, or the operator's own pods in any namespace.
-func operatorPeer(given *networkingv1.NetworkPolicyPeer) networkingv1.NetworkPolicyPeer {
-	if given != nil {
-		return *given.DeepCopy()
-	}
-	return networkingv1.NetworkPolicyPeer{
-		NamespaceSelector: &metav1.LabelSelector{},
-		PodSelector: &metav1.LabelSelector{
-			MatchLabels: map[string]string{LabelName: OperatorAppName},
-		},
 	}
 }
 
