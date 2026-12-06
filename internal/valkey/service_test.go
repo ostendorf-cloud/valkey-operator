@@ -162,6 +162,9 @@ func TestSentinelService(t *testing.T) {
 	if !svc.Spec.PublishNotReadyAddresses {
 		t.Error("PublishNotReadyAddresses = false, want true so sentinels can find each other")
 	}
+	if svc.Spec.ClusterIP != corev1.ClusterIPNone {
+		t.Errorf("clusterIP = %q, want headless so every sentinel has its own name", svc.Spec.ClusterIP)
+	}
 	if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != int32(PortSentinel) {
 		t.Errorf("ports = %+v, want the sentinel port only", svc.Spec.Ports)
 	}
