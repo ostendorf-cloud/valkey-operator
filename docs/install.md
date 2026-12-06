@@ -54,6 +54,11 @@ It covers these resources.
 | `networking.k8s.io` | `networkpolicies` |
 | `cert-manager.io` | `certificates` |
 | `monitoring.coreos.com` | `servicemonitors` |
+| `authentication.k8s.io` | `tokenreviews`, verb `create` |
+| `authorization.k8s.io` | `subjectaccessreviews`, verb `create` |
+
+The last two rows serve the authenticated metrics endpoint of the manager.
+The chart ClusterRole carries the same rules.
 
 The role is cluster wide.
 The `--watch-namespaces` flag narrows the manager cache only.
