@@ -99,7 +99,7 @@ tasks:
       - task: manifests
       - task: rbac
       # git status sees modified and untracked files. git diff sees only tracked ones.
-      # The paths are the ones generate and manifests write.
+      # The paths are the ones generate, manifests and rbac write.
       - |
         changes="$(git status --porcelain -- api config)"
         if [ -n "$changes" ]; then
