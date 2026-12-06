@@ -74,6 +74,11 @@ The manager takes these flags.
 
 No flag is required.
 
+## Images
+
+- A floating Valkey tag in `spec.version` or `spec.image` can run different builds on different nodes.
+  Pin `spec.image` by digest where every member must run the same build.
+
 ## Development
 
 Install the pinned tools, then run every check:

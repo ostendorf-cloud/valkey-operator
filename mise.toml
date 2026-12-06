@@ -2,7 +2,7 @@
 # mise-action, so local and CI run identical versions. Nothing is installed any other way.
 [tools]
 go = "1.27.4"
-task = "3"
+task = "3.54.0"
 # Pinned to the patch, not "2": a golangci-lint release is built against one Go patch and
 # cannot read the stdlib export data of a newer one, so the two versions move together.
 golangci-lint = "2.15.0"
@@ -12,14 +12,14 @@ kube-controller-tools = "0.23.0"
 # Fetches the kube-apiserver and etcd binaries the controller tests run against. test:go points
 # KUBEBUILDER_ASSETS at its output, so envtest never downloads anything itself.
 setup-envtest = "0.25.3"
-actionlint = "1"
+actionlint = "1.7.12"
 markdownlint-cli2 = "0.24.2"
-yamllint = "1"
-gitleaks = "8"
+yamllint = "1.38.0"
+gitleaks = "8.30.1"
 # internal/valkey/scripts holds the backup and restore scripts, so the shell gets a linter
 # and a formatter, both pinned.
 shellcheck = "0.12.0"
-shfmt = "3"
+shfmt = "3.14.1"
 # addlicense has no short name in the mise registry. It is the one entry here
 # that needs the explicit aqua backend prefix to resolve.
 "aqua:google/addlicense" = "1.2.0"

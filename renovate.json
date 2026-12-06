@@ -2,5 +2,44 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>ostendorf-cloud/workflows#v0"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Default exporter image, a Go constant in image.go",
+      "managerFilePatterns": [
+        "/^internal/valkey/image\\.go$/"
+      ],
+      "matchStrings": [
+        "DefaultExporterImage = \"(?<depName>[^:\"@\\s]+):(?<currentValue>[^@\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""
+      ],
+      "autoReplaceStringTemplate": "DefaultExporterImage = \"{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\"",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Default uploader image, a Go constant in backup.go",
+      "managerFilePatterns": [
+        "/^internal/valkey/backup\\.go$/"
+      ],
+      "matchStrings": [
+        "DefaultUploaderImage = \"(?<depName>[^:\"@\\s]+):(?<currentValue>[^@\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""
+      ],
+      "autoReplaceStringTemplate": "DefaultUploaderImage = \"{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\"",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Pin the default images by manifest list digest",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "internal/valkey/image.go",
+        "internal/valkey/backup.go"
+      ],
+      "pinDigests": true
+    }
   ]
 }
