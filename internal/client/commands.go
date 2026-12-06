@@ -72,9 +72,11 @@ func cmdClusterReplicate(primaryID string) []string {
 
 // cmdClusterFailover is run on a replica and takes over its primary's slots. Without an option it
 // is the coordinated form: the primary stops its clients until the replica has caught up, so no
-// acknowledged write is lost. FAILOVER is refused in cluster mode, which is why a cluster needs
-// this one. Taken from the CLUSTER FAILOVER and FAILOVER command documentation, not checked
-// against a running server.
+// acknowledged write is lost. It can only be sent to a replica, per the CLUSTER FAILOVER
+// documentation. A cluster uses this command and not FAILOVER, because the FAILOVER documentation
+// calls FAILOVER analogous to CLUSTER FAILOVER for non-clustered Valkey. That page does not say
+// FAILOVER is refused in cluster mode, so no claim is made about it here. Not checked against a
+// running server.
 func cmdClusterFailover() []string { return []string{"CLUSTER", "FAILOVER"} }
 
 // cmdClusterForget drops a node from this node's table. The documentation of CLUSTER FORGET says
