@@ -175,6 +175,38 @@ tasks:
     cmds:
       - go test -race -count=1 ./...
 
+  # Not part of check: it needs Docker, a network and several minutes. CI runs it as its own job.
+  # It builds the operator image, creates a kind cluster, loads the image and runs the suite,
+  # which installs cert-manager and the chart. The cluster is deleted on every exit, and on a
+  # failure its logs are exported first. Defers run in reverse order of their declaration.
+  test:e2e:
+    desc: End to end suite against a kind cluster, needs Docker and network access
+    # The test output goes through tee, which would hide a failing go test without pipefail.
+    set: [pipefail]
+    vars:
+      E2E_CLUSTER: valkey-operator-e2e
+      E2E_IMAGE_REPOSITORY: valkey-operator
+      E2E_IMAGE_TAG: e2e
+      E2E_DIR: "{{.ROOT_DIR}}/.task/e2e"
+    cmds:
+      - rm -rf "{{.E2E_DIR}}"
+      - mkdir -p "{{.E2E_DIR}}"
+      - docker build --build-arg VERSION={{.E2E_IMAGE_TAG}} -t {{.E2E_IMAGE_REPOSITORY}}:{{.E2E_IMAGE_TAG}} .
+      - defer: kind delete cluster --name {{.E2E_CLUSTER}} --kubeconfig "{{.E2E_DIR}}/kubeconfig"
+      - defer: |
+          if [ -n "{{.EXIT_CODE}}" ] && [ "{{.EXIT_CODE}}" != "0" ]; then
+            kind export logs "{{.E2E_DIR}}/kind-logs" --name {{.E2E_CLUSTER}}
+          fi
+      - kind delete cluster --name {{.E2E_CLUSTER}} --kubeconfig "{{.E2E_DIR}}/kubeconfig"
+      - kind create cluster --name {{.E2E_CLUSTER}} --kubeconfig "{{.E2E_DIR}}/kubeconfig" --wait 120s
+      - kind load docker-image {{.E2E_IMAGE_REPOSITORY}}:{{.E2E_IMAGE_TAG}} --name {{.E2E_CLUSTER}}
+      - go test -tags e2e -count=1 -timeout 40m -v ./test/e2e/... 2>&1 | tee "{{.E2E_DIR}}/test.log"
+    env:
+      KUBECONFIG: "{{.E2E_DIR}}/kubeconfig"
+      E2E_IMAGE_REPOSITORY: "{{.E2E_IMAGE_REPOSITORY}}"
+      E2E_IMAGE_TAG: "{{.E2E_IMAGE_TAG}}"
+      E2E_ARTIFACTS_DIR: "{{.E2E_DIR}}/artifacts"
+
   check:
     desc: Every check, one after another
     cmds:
