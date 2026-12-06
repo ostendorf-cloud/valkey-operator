@@ -4,6 +4,7 @@
 package valkey
 
 import (
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -233,6 +234,120 @@ func TestMemberStatefulSetExporter(t *testing.T) {
 			t.Errorf("ports = %+v, want %d", c.Ports, PortExporter)
 		}
 	})
+}
+
+func envByName(c *corev1.Container) map[string]corev1.EnvVar {
+	out := map[string]corev1.EnvVar{}
+	for _, e := range c.Env {
+		out[e.Name] = e
+	}
+	return out
+}
+
+func TestMemberStatefulSetExporterCredentials(t *testing.T) {
+	tests := []struct {
+		name         string
+		auth         valkeyv1alpha1.AuthSpec
+		tls          valkeyv1alpha1.TLSSpec
+		wantSecret   string
+		wantKey      string
+		wantTLS      bool
+		wantClientTL bool
+	}{
+		{name: "neither"},
+		{
+			name:       "auth only with the generated secret",
+			auth:       valkeyv1alpha1.AuthSpec{Enabled: true},
+			wantSecret: "cache-auth", wantKey: "password",
+		},
+		{
+			name: "auth only with a referenced secret",
+			auth: valkeyv1alpha1.AuthSpec{
+				Enabled:     true,
+				SecretRef:   &corev1.LocalObjectReference{Name: "mine"},
+				PasswordKey: "pw",
+			},
+			wantSecret: "mine", wantKey: "pw",
+		},
+		{
+			name:    "tls only",
+			tls:     valkeyv1alpha1.TLSSpec{Enabled: true},
+			wantTLS: true,
+		},
+		{
+			name:    "tls with client certs",
+			tls:     valkeyv1alpha1.TLSSpec{Enabled: true, RequireClientCerts: true},
+			wantTLS: true, wantClientTL: true,
+		},
+		{
+			name:       "both",
+			auth:       valkeyv1alpha1.AuthSpec{Enabled: true},
+			tls:        valkeyv1alpha1.TLSSpec{Enabled: true, RequireClientCerts: true},
+			wantSecret: "cache-auth", wantKey: "password",
+			wantTLS: true, wantClientTL: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := baseOptions()
+			opts.Spec.Metrics = valkeyv1alpha1.MetricsSpec{Enabled: true}
+			opts.Spec.Auth = tt.auth
+			opts.Spec.TLS = tt.tls
+
+			c := container(MemberStatefulSet(opts), containerExporter)
+			if c == nil {
+				t.Fatal("no exporter container")
+			}
+			env := envByName(c)
+
+			pw, hasPW := env["REDIS_PASSWORD"]
+			if hasPW != (tt.wantSecret != "") {
+				t.Fatalf("REDIS_PASSWORD present = %v, want %v", hasPW, tt.wantSecret != "")
+			}
+			if hasPW {
+				ref := pw.ValueFrom
+				if pw.Value != "" || ref == nil || ref.SecretKeyRef == nil {
+					t.Fatalf("REDIS_PASSWORD = %+v, want a secretKeyRef and no literal", pw)
+				}
+				if ref.SecretKeyRef.Name != tt.wantSecret || ref.SecretKeyRef.Key != tt.wantKey {
+					t.Errorf("secretKeyRef = %s/%s, want %s/%s",
+						ref.SecretKeyRef.Name, ref.SecretKeyRef.Key, tt.wantSecret, tt.wantKey)
+				}
+			}
+
+			_, hasCA := env["REDIS_EXPORTER_TLS_CA_CERT_FILE"]
+			_, hasCert := env["REDIS_EXPORTER_TLS_CLIENT_CERT_FILE"]
+			_, hasKey := env["REDIS_EXPORTER_TLS_CLIENT_KEY_FILE"]
+			if hasCA != tt.wantTLS {
+				t.Errorf("CA file set = %v, want %v", hasCA, tt.wantTLS)
+			}
+			if hasCert != tt.wantClientTL || hasKey != tt.wantClientTL {
+				t.Errorf("client cert set = %v, key set = %v, want %v", hasCert, hasKey, tt.wantClientTL)
+			}
+			if addr, ok := env["REDIS_ADDR"]; ok != tt.wantTLS {
+				t.Errorf("REDIS_ADDR set = %v, want %v", ok, tt.wantTLS)
+			} else if ok && !strings.HasPrefix(addr.Value, "rediss://") {
+				t.Errorf("REDIS_ADDR = %q, want the rediss scheme", addr.Value)
+			}
+
+			mounted := false
+			for _, m := range c.VolumeMounts {
+				if m.Name == volumeTLS && m.MountPath == TLSDir && m.ReadOnly {
+					mounted = true
+				}
+			}
+			if mounted != tt.wantTLS {
+				t.Errorf("tls mounted = %v, want %v", mounted, tt.wantTLS)
+			}
+
+			if len(c.Args) != 0 || len(c.Command) != 0 {
+				t.Errorf("command %v args %v, want none", c.Command, c.Args)
+			}
+		})
+	}
 }
 
 func TestMemberStatefulSetClusterBusPort(t *testing.T) {

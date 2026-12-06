@@ -342,6 +342,43 @@ func TestWorkloadMetadataCarriesNoSecretValue(t *testing.T) {
 	}
 }
 
+func TestExporterCarriesNoSecretValue(t *testing.T) {
+	// The exporter needs the password, so this is the one container where a literal would be an
+	// easy mistake. The builder receives no password, only the Secret reference, so the check is
+	// that the credential variable is a reference and that no env value, argument or command
+	// carries a canary.
+	opts := baseOptions()
+	opts.Spec.Metrics = valkeyv1alpha1.MetricsSpec{Enabled: true}
+	opts.Spec.Auth = valkeyv1alpha1.AuthSpec{Enabled: true}
+	opts.Spec.TLS = valkeyv1alpha1.TLSSpec{Enabled: true, RequireClientCerts: true}
+
+	c := container(MemberStatefulSet(opts), containerExporter)
+	if c == nil {
+		t.Fatal("no exporter container")
+	}
+
+	pw, ok := envByName(c)["REDIS_PASSWORD"]
+	if !ok {
+		t.Fatal("the exporter has no REDIS_PASSWORD, so the check below proves nothing")
+	}
+	if pw.Value != "" || pw.ValueFrom == nil || pw.ValueFrom.SecretKeyRef == nil {
+		t.Errorf("REDIS_PASSWORD = %+v, want a secretKeyRef and no literal", pw)
+	}
+
+	values := append([]string{}, c.Command...)
+	values = append(values, c.Args...)
+	for _, e := range c.Env {
+		values = append(values, e.Value)
+	}
+	for _, value := range values {
+		for _, canary := range secretCanaries() {
+			if strings.Contains(value, canary) {
+				t.Errorf("exporter value %q carries a secret", value)
+			}
+		}
+	}
+}
+
 func TestMetadataCheckCoversEveryWorkloadAndService(t *testing.T) {
 	// Without this the test above would pass whatever the walk skipped. A canary put into the free
 	// form input has to be found in every object the builders return, so a metadata field the
