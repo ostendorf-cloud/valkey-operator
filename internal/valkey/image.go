@@ -17,7 +17,7 @@ const (
 	DefaultImageRepository = "docker.io/valkey/valkey"
 	// DefaultExporterImage is redis_exporter, which supports the Valkey 7, 8 and 9 lines and
 	// serves /metrics on PortExporter.
-	DefaultExporterImage = "docker.io/oliver006/redis_exporter:v1.94.0@sha256:0842ef7110e62b40bbde2d5c11f38c6fbd99f7100c75e3866637c1b335a1eff7"
+	DefaultExporterImage = "docker.io/oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad"
 )
 
 // Supported major versions. The CRD pattern already rejects anything else, so this is the second
