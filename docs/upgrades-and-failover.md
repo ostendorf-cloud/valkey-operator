@@ -67,6 +67,10 @@ A spec that names a patch, such as `9.1.2`, is compared in full.
 
 - A new set starts with the lowest ordinal as primary.
 - A member that holds nothing attaches to the primary.
+- With `spec.persistence.appendOnly` on, a restarted member asks the other members first.
+  It starts as a replica when exactly one of them was promoted while it was away.
+  When a replica still follows it, it waits up to 120 seconds for the operator to promote one.
+  With the append only file off, it starts as a primary as before.
 - When two members hold data and both claim the primary role, the operator reports `SplitPrimary`.
   It removes the primary label from every pod, so the client Service selects none.
   It promotes, demotes and re-attaches no member until a person resolves the split.
