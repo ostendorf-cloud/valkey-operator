@@ -31,7 +31,7 @@ const (
 )
 
 // startMemberScript starts a standalone member, as a replica when the peers prove another member
-// was promoted while it was away. The script carries the reasoning.
+// is the live primary. The script carries the reasoning.
 //
 //go:embed scripts/start-member.sh
 var startMemberScript string
@@ -50,9 +50,26 @@ const (
 	// primary to be promoted. The operator promotes on the first pass that finds no primary. A
 	// pod event starts that pass within seconds, and the settled requeue of 30 seconds starts it
 	// when the event is missed. 120 seconds covers a missed event and a slow pass several times
-	// over and stays well inside the startup probe's 300 seconds.
+	// over. When no promotion comes, for example while the operator is down, the member starts
+	// as a primary after it.
 	startWaitSeconds = 120
 	startPollSeconds = 2
+
+	// startAskSeconds bounds one INFO call to one peer, so a peer that accepts the connection
+	// and never answers cannot hold the start.
+	startAskSeconds = 5
+
+	// startProbeSeconds is the longest the script can run before valkey-server starts: the wait,
+	// one pause, and one more round that asks every other ordinal at the full per call bound.
+	// The startup probe gets this on top, so the wait never eats the time the append only file
+	// needs to load, and a member that waited in vain is not killed and sent into the same wait
+	// again.
+	startProbeSeconds = startWaitSeconds + startPollSeconds + startMaxOrdinal*startAskSeconds
+
+	// Period and failure threshold of the member startup probe: 300 seconds for loading the
+	// data.
+	startupProbePeriod    = 5
+	startupProbeThreshold = 60
 )
 
 // MemberOptions is everything the StatefulSet of one member set needs. The reconciler assembles it
@@ -233,9 +250,12 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 
 	command := []string{"valkey-server", ConfigDir + "/" + ConfigFile}
 	var env []corev1.EnvVar
+	startupThreshold := int32(startupProbeThreshold)
 	if o.startsAsReplica() {
 		command = []string{"sh", "-c", startMemberScript}
 		env = o.startEnv()
+		// Rounded up, so the probe never ends before the script's bound.
+		startupThreshold += (startProbeSeconds + startupProbePeriod - 1) / startupProbePeriod
 	}
 
 	return corev1.Container{
@@ -253,8 +273,8 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 		// protocol, not the kubelet's.
 		StartupProbe: &corev1.Probe{
 			ProbeHandler:     tcpProbe(probePort),
-			PeriodSeconds:    5,
-			FailureThreshold: 60,
+			PeriodSeconds:    startupProbePeriod,
+			FailureThreshold: startupThreshold,
 		},
 		LivenessProbe: &corev1.Probe{
 			ProbeHandler:     tcpProbe(probePort),
@@ -271,12 +291,12 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 	}
 }
 
-// startsAsReplica reports whether a member decides at start time whether to follow a promoted
-// peer.
+// startsAsReplica reports whether a member decides at start time whether to follow a live
+// primary.
 //
 // Standalone only: the sentinels demote a returning primary themselves, and cluster members follow
 // the cluster protocol. With the append only file on only, because that is where a restarted
-// primary is told apart from a promoted one, see start-member.sh. Without persistence a member
+// primary is told apart from a live one, see start-member.sh. Without persistence a member
 // restarts empty and the operator attaches it anyway.
 func (o MemberOptions) startsAsReplica() bool {
 	return o.Topology == TopologyStandalone && o.Spec.Persistence.Enabled && o.Spec.Persistence.AppendOnly
@@ -311,6 +331,7 @@ func (o MemberOptions) startEnv() []corev1.EnvVar {
 		{Name: "MAX_ORDINAL", Value: strconv.Itoa(startMaxOrdinal)},
 		{Name: "WAIT_SECONDS", Value: strconv.Itoa(startWaitSeconds)},
 		{Name: "POLL_SECONDS", Value: strconv.Itoa(startPollSeconds)},
+		{Name: "ASK_SECONDS", Value: strconv.Itoa(startAskSeconds)},
 	}
 
 	if o.Spec.TLS.Enabled {

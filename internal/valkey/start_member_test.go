@@ -98,6 +98,26 @@ func TestMemberStartTemplateIsStable(t *testing.T) {
 	}
 }
 
+func TestMemberStartupProbeCoversTheWait(t *testing.T) {
+	// Loading the data keeps its full 300 seconds. A member that waited in vain must not be
+	// killed by the probe, or every restart repeats the wait and it never starts.
+	budget := func(opts MemberOptions) int32 {
+		probe := container(MemberStatefulSet(opts), containerValkey).StartupProbe
+		return probe.PeriodSeconds * probe.FailureThreshold
+	}
+
+	plain := standaloneAOF()
+	plain.Spec.Persistence.AppendOnly = false
+	if got := budget(plain); got != 300 {
+		t.Errorf("startup budget without the script = %ds, want 300", got)
+	}
+
+	// The wait, one pause and one more round over 16 peers at 5 seconds each.
+	if got, want := budget(standaloneAOF()), int32(300+120+2+16*5); got < want {
+		t.Errorf("startup budget with the script = %ds, want at least %ds", got, want)
+	}
+}
+
 func TestMemberStartEnv(t *testing.T) {
 	t.Run("peers are named as the reconciler names them", func(t *testing.T) {
 		env := envByName(container(MemberStatefulSet(standaloneAOF()), containerValkey))
@@ -194,6 +214,7 @@ const (
 	startSelf   = startPod + "." + startDomain
 	peerOne     = "cache-members-1." + startDomain
 	peerTwo     = "cache-members-2." + startDomain
+	peerThree   = "cache-members-3." + startDomain
 	renderedCfg = "port 6379\nappendonly yes\n"
 	password    = "start-member-canary"
 )
@@ -203,11 +224,25 @@ func info(lines ...string) string {
 	return "# Replication\r\n" + strings.Join(lines, "\r\n") + "\r\n"
 }
 
+// The replies keep the field order of Valkey 9.0.0 INFO replication.
 var (
-	promotedPrimary  = info("role:master", "connected_slaves:0", "second_repl_offset:4711", "master_repl_offset:4800")
-	restartedPrimary = info("role:master", "connected_slaves:0", "second_repl_offset:-1", "master_repl_offset:0")
-	replicaOfSelf    = info("role:slave", "master_host:"+startSelf, "master_port:6379", "master_link_status:down")
-	replicaOfOther   = info("role:slave", "master_host:"+peerTwo, "master_port:6379", "master_link_status:up")
+	// A replica promoted while this member was away. It keeps the backlog it had as replica.
+	promotedPrimary = info("role:master", "connected_slaves:0",
+		"master_repl_offset:4800", "second_repl_offset:4711", "repl_backlog_active:1")
+	// A primary that was never promoted and serves the replica that is still attached.
+	livePrimary = info("role:master", "connected_slaves:1",
+		"master_repl_offset:9100", "second_repl_offset:-1", "repl_backlog_active:1")
+	// The same primary when this member was its only replica: no replica is connected, the
+	// backlog stays.
+	abandonedPrimary = info("role:master", "connected_slaves:0",
+		"master_repl_offset:9100", "second_repl_offset:-1", "repl_backlog_active:1")
+	// A member that restarted as primary. It writes without a backlog, so only its offset moves.
+	restartedPrimary = info("role:master", "connected_slaves:0",
+		"master_repl_offset:37", "second_repl_offset:-1", "repl_backlog_active:0")
+	replicaOfSelf = info("role:slave", "master_host:"+startSelf, "master_port:6379",
+		"master_link_status:down")
+	replicaOfOther = info("role:slave", "master_host:"+peerOne, "master_port:6379",
+		"master_link_status:up")
 )
 
 // startHarness runs start-member.sh in a temporary directory with fake valkey-cli and
@@ -252,6 +287,7 @@ func newStartHarness(t *testing.T) *startHarness {
 		"MAX_ORDINAL":     "16",
 		"WAIT_SECONDS":    "30",
 		"POLL_SECONDS":    "0",
+		"ASK_SECONDS":     "5",
 		"VALKEYCLI_AUTH":  password,
 		"REDISCLI_AUTH":   password,
 		"FAKE_PEERS":      h.peers,
@@ -323,8 +359,21 @@ func TestStartMemberScript(t *testing.T) {
 	}{
 		{name: "no peer answers", want: renderedCfg},
 		{
-			name:  "one promoted primary is followed",
+			// A returning primary beside the replica the operator promoted.
+			name:  "a returning primary follows the promoted peer",
 			peers: map[string][2]string{peerOne: {promotedPrimary}, peerTwo: {replicaOfOther}},
+			want:  follows,
+		},
+		{
+			// The rollout restarts the replicas first. Starting as a primary here was the
+			// split an operator upgrade caused.
+			name:  "a restarted replica follows the live primary",
+			peers: map[string][2]string{peerOne: {livePrimary}, peerTwo: {replicaOfOther}},
+			want:  follows,
+		},
+		{
+			name:  "a restarted only replica follows the primary that kept its backlog",
+			peers: map[string][2]string{peerOne: {abandonedPrimary}},
 			want:  follows,
 		},
 		{
@@ -335,8 +384,20 @@ func TestStartMemberScript(t *testing.T) {
 			want:  renderedCfg,
 		},
 		{
+			name: "after a restart of every member nobody is followed",
+			peers: map[string][2]string{
+				peerOne: {restartedPrimary}, peerTwo: {restartedPrimary}, peerThree: {restartedPrimary},
+			},
+			want: renderedCfg,
+		},
+		{
 			name:  "two promoted primaries are a split",
 			peers: map[string][2]string{peerOne: {promotedPrimary}, peerTwo: {promotedPrimary}},
+			want:  renderedCfg,
+		},
+		{
+			name:  "a live and a promoted primary are a split",
+			peers: map[string][2]string{peerOne: {livePrimary}, peerTwo: {promotedPrimary}},
 			want:  renderedCfg,
 		},
 		{
