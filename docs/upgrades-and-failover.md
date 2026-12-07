@@ -67,6 +67,22 @@ A spec that names a patch, such as `9.1.2`, is compared in full.
 
 - A new set starts with the lowest ordinal as primary.
 - A member that holds nothing attaches to the primary.
+- With `spec.persistence.appendOnly` on, a restarted member asks the other members first.
+  It starts as a replica when exactly one of them is a live primary.
+  A primary is live when it was promoted or when a replica synced from it since it started.
+  With the append only file off, a restarted member starts as a primary.
+- A restarted replica rejoins its primary.
+  A rollout restarts the replicas first, so it does not split the set.
+- A restarted primary waits when a replica still follows it.
+  The operator promotes that replica, and the restarted member follows it.
+  Writes the replica had not received are lost, as in any failover.
+  The wait ends after 120 seconds.
+  Without a promotion, for example while the operator is down, the member starts as a primary.
+  The startup probe allows for the wait on top of the time to load the data.
+- After a restart of every member, no member is live.
+  Each one starts as a primary, and the operator reports `SplitPrimary`.
+- During a reported `SplitPrimary`, a restarted member that is not live follows the live one.
+  It discards its own writes. The operator itself still re-attaches no member.
 - When two members hold data and both claim the primary role, the operator reports `SplitPrimary`.
   It removes the primary label from every pod, so the client Service selects none.
   It promotes, demotes and re-attaches no member until a person resolves the split.

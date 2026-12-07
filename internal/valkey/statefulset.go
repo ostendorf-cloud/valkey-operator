@@ -4,7 +4,9 @@
 package valkey
 
 import (
+	_ "embed"
 	"strconv"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -26,6 +28,48 @@ const (
 	containerValkey   = "valkey"
 	containerSentinel = "sentinel"
 	containerExporter = "metrics"
+)
+
+// startMemberScript starts a standalone member, as a replica when the peers prove another member
+// is the live primary. The script carries the reasoning.
+//
+//go:embed scripts/start-member.sh
+var startMemberScript string
+
+const (
+	// startConfigFile is the writable copy of the configuration the script appends to. On the
+	// tmp volume, because the root filesystem is read only.
+	startConfigFile = "/tmp/" + ConfigFile
+
+	// startMaxOrdinal is the highest ordinal a standalone member can have: the CRD allows at
+	// most 16 replicas next to the primary. Fixed rather than derived from the replica count,
+	// because the count would land in the pod template and every scale would roll every member.
+	startMaxOrdinal = 16
+
+	// startWaitSeconds bounds the wait for a replica that names the starting member as its
+	// primary to be promoted. The operator promotes on the first pass that finds no primary. A
+	// pod event starts that pass within seconds, and the settled requeue of 30 seconds starts it
+	// when the event is missed. 120 seconds covers a missed event and a slow pass several times
+	// over. When no promotion comes, for example while the operator is down, the member starts
+	// as a primary after it.
+	startWaitSeconds = 120
+	startPollSeconds = 2
+
+	// startAskSeconds bounds one INFO call to one peer, so a peer that accepts the connection
+	// and never answers cannot hold the start.
+	startAskSeconds = 5
+
+	// startProbeSeconds is the longest the script can run before valkey-server starts: the wait,
+	// one pause, and one more round that asks every other ordinal at the full per call bound.
+	// The startup probe gets this on top, so the wait never eats the time the append only file
+	// needs to load, and a member that waited in vain is not killed and sent into the same wait
+	// again.
+	startProbeSeconds = startWaitSeconds + startPollSeconds + startMaxOrdinal*startAskSeconds
+
+	// Period and failure threshold of the member startup probe: 300 seconds for loading the
+	// data.
+	startupProbePeriod    = 5
+	startupProbeThreshold = 60
 )
 
 // MemberOptions is everything the StatefulSet of one member set needs. The reconciler assembles it
@@ -204,11 +248,22 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 		probePort = PortClientTLS
 	}
 
+	command := []string{"valkey-server", ConfigDir + "/" + ConfigFile}
+	var env []corev1.EnvVar
+	startupThreshold := int32(startupProbeThreshold)
+	if o.startsAsReplica() {
+		command = []string{"sh", "-c", startMemberScript}
+		env = o.startEnv()
+		// Rounded up, so the probe never ends before the script's bound.
+		startupThreshold += (startProbeSeconds + startupProbePeriod - 1) / startupProbePeriod
+	}
+
 	return corev1.Container{
 		Name:            containerValkey,
 		Image:           Image(o.Spec.Version, o.Spec.Image),
 		ImagePullPolicy: corev1.PullIfNotPresent,
-		Command:         []string{"valkey-server", ConfigDir + "/" + ConfigFile},
+		Command:         command,
+		Env:             env,
 		Ports:           ports,
 		Resources:       o.Spec.Resources,
 		VolumeMounts:    o.volumeMounts(),
@@ -218,8 +273,8 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 		// protocol, not the kubelet's.
 		StartupProbe: &corev1.Probe{
 			ProbeHandler:     tcpProbe(probePort),
-			PeriodSeconds:    5,
-			FailureThreshold: 60,
+			PeriodSeconds:    startupProbePeriod,
+			FailureThreshold: startupThreshold,
 		},
 		LivenessProbe: &corev1.Probe{
 			ProbeHandler:     tcpProbe(probePort),
@@ -234,6 +289,73 @@ func (o MemberOptions) valkeyContainer() corev1.Container {
 			FailureThreshold: 3,
 		},
 	}
+}
+
+// startsAsReplica reports whether a member decides at start time whether to follow a live
+// primary.
+//
+// Standalone only: the sentinels demote a returning primary themselves, and cluster members follow
+// the cluster protocol. With the append only file on only, because that is where a restarted
+// primary is told apart from a live one, see start-member.sh. Without persistence a member
+// restarts empty and the operator attaches it anyway.
+func (o MemberOptions) startsAsReplica() bool {
+	return o.Topology == TopologyStandalone && o.Spec.Persistence.Enabled && o.Spec.Persistence.AppendOnly
+}
+
+// startEnv is the input of start-member.sh. None of it depends on the replica count, so scaling
+// leaves the pod template alone.
+func (o MemberOptions) startEnv() []corev1.EnvVar {
+	port := PortClient
+	if o.Spec.TLS.Enabled {
+		// The port every caller uses with TLS on, the replication link included, because the
+		// members carry tls-replication.
+		port = PortClientTLS
+	}
+
+	headless := HeadlessServiceName(o.Instance)
+	env := []corev1.EnvVar{
+		{
+			Name: "POD_NAME",
+			ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"},
+			},
+		},
+		{Name: "STATEFULSET", Value: o.name()},
+		// Cut from PodFQDN so the replicaof line names the primary exactly as the operator
+		// does. The reconciler compares that string, and any other spelling of the same host
+		// would make it point the member at its primary again on every pass.
+		{Name: "PEER_DOMAIN", Value: strings.TrimPrefix(PodFQDN("", headless, o.Namespace), ".")},
+		{Name: "PORT", Value: strconv.Itoa(port)},
+		{Name: "CONFIG_SOURCE", Value: ConfigDir + "/" + ConfigFile},
+		{Name: "CONFIG_FILE", Value: startConfigFile},
+		{Name: "MAX_ORDINAL", Value: strconv.Itoa(startMaxOrdinal)},
+		{Name: "WAIT_SECONDS", Value: strconv.Itoa(startWaitSeconds)},
+		{Name: "POLL_SECONDS", Value: strconv.Itoa(startPollSeconds)},
+		{Name: "ASK_SECONDS", Value: strconv.Itoa(startAskSeconds)},
+	}
+
+	if o.Spec.TLS.Enabled {
+		env = append(env,
+			corev1.EnvVar{Name: "TLS", Value: "yes"},
+			corev1.EnvVar{Name: "TLS_DIR", Value: TLSDir},
+		)
+		// A client certificate only where the members demand one, as the operator's own client
+		// does.
+		if o.Spec.TLS.RequireClientCerts {
+			env = append(env, corev1.EnvVar{Name: "TLS_CLIENT_CERT", Value: "yes"})
+		}
+	}
+
+	if o.Spec.Auth.Enabled {
+		// From the Secret, so the password is in neither the pod spec nor the argument list.
+		name, key := o.authSecret()
+		env = append(env,
+			corev1.EnvVar{Name: "VALKEYCLI_AUTH", ValueFrom: secretRef(name, key)},
+			corev1.EnvVar{Name: "REDISCLI_AUTH", ValueFrom: secretRef(name, key)},
+		)
+	}
+
+	return env
 }
 
 func (o MemberOptions) volumes() []corev1.Volume {
