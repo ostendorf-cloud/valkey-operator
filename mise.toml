@@ -5,7 +5,7 @@ go = "1.27.5"
 task = "3.55.0"
 # Pinned to the patch, not "2": a golangci-lint release is built against one Go patch and
 # cannot read the stdlib export data of a newer one, so the two versions move together.
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
 # Ships controller-gen, which generates the deepcopy methods and the CRDs. It is never
 # installed with go install and never enters go.mod as a tool directive.
 kube-controller-tools = "0.23.0"
