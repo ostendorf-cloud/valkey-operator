@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:markdown
 
   yamllint:
@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:yaml
 
   actionlint:
@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:actions
 
   gitleaks:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:secrets
 
   agents-md:
@@ -51,7 +51,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:agents-md
 
   go-fmt:
@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:fmt
 
   golangci-config:
@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:golangci-config
 
   go-vet:
@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:vet
 
   golangci-lint:
@@ -83,7 +83,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:golangci
 
   license:
@@ -91,7 +91,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:license
 
   shell:
@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com lint:shell
 
   generated:
@@ -107,7 +107,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com validate:generated
 
   go-test:
@@ -115,7 +115,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com test:go
 
   chart-lint:
@@ -123,7 +123,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com chart:lint
 
   chart-drift:
@@ -131,7 +131,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com chart:drift
 
   chart-test:
@@ -139,7 +139,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com chart:test
 
   # The one chart check that needs the network: kubeconform fetches its schemas.
@@ -148,7 +148,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
       - run: task --trusted-hosts github.com chart:kubeconform
 
   renovate-config:
