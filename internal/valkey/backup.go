@@ -25,7 +25,7 @@ var scripts embed.FS
 // DefaultUploaderImage provides the aws CLI the backup and restore jobs call. Any S3 compatible
 // endpoint works through its --endpoint-url flag. The digest is the multi platform manifest list
 // for linux/amd64 and linux/arm64, and Renovate keeps it current the way it does the exporter.
-const DefaultUploaderImage = "docker.io/amazon/aws-cli:2.44.1@sha256:376715c9991e3370ee6580edaf4eaf488a4d9a04274b35bd9db76771f9e0d959"
+const DefaultUploaderImage = "docker.io/amazon/aws-cli:2.44.2@sha256:8e55a5c3781f1955396e0192a05385a2f654796a17f77dee5180ea34a7dac315"
 
 // Script names inside the mounted ConfigMap.
 const (
