@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/cert-manager/cert-manager v1.22.0
 	github.com/go-logr/logr v1.4.4
-	github.com/onsi/ginkgo/v2 v2.38.0
+	github.com/onsi/ginkgo/v2 v2.39.0
 	github.com/onsi/gomega v1.46.0
 	github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring v0.96.0
 	github.com/valkey-io/valkey-go v1.0.81
